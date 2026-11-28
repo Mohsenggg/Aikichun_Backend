@@ -5,8 +5,9 @@ import com.aikichun.common.exception.ResourceNotFoundException;
 import com.aikichun.domain.check.dto.CheckDefinitionRequest;
 import com.aikichun.domain.check.dto.CheckDefinitionResponse;
 import com.aikichun.domain.check.entity.CheckDefinition;
+import com.aikichun.domain.check.repository.CheckAssignmentRepository;
 import com.aikichun.domain.check.repository.CheckDefinitionRepository;
-import com.aikichun.domain.check.repository.TaskCheckAssignmentRepository;
+import com.aikichun.domain.progress.repository.TraineeCheckProgressRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,7 +19,8 @@ import java.util.List;
 public class CheckDefinitionService {
 
     private final CheckDefinitionRepository checkDefinitionRepository;
-    private final TaskCheckAssignmentRepository taskCheckAssignmentRepository;
+    private final CheckAssignmentRepository checkAssignmentRepository;
+    private final TraineeCheckProgressRepository traineeCheckProgressRepository;
 
     @Transactional
     public CheckDefinitionResponse createCheckDefinition(CheckDefinitionRequest request) {
@@ -57,7 +59,7 @@ public class CheckDefinitionService {
         entity.setDescription(desc);
 
         CheckDefinition updated = checkDefinitionRepository.save(entity);
-        long count = taskCheckAssignmentRepository.countByCheckDefinitionId(id);
+        long count = checkAssignmentRepository.countByCheckDefinitionId(id);
         return CheckDefinitionResponse.fromEntity(updated, count);
     }
 
@@ -65,7 +67,7 @@ public class CheckDefinitionService {
     public List<CheckDefinitionResponse> getAllCheckDefinitions() {
         return checkDefinitionRepository.findAllByOrderByNameAsc().stream()
                 .map(entity -> {
-                    long count = taskCheckAssignmentRepository.countByCheckDefinitionId(entity.getId());
+                    long count = checkAssignmentRepository.countByCheckDefinitionId(entity.getId());
                     return CheckDefinitionResponse.fromEntity(entity, count);
                 })
                 .toList();
@@ -74,9 +76,14 @@ public class CheckDefinitionService {
     @Transactional
     public void deleteCheckDefinition(Long id) {
         CheckDefinition entity = findCheckDefinitionEntity(id);
-        long count = taskCheckAssignmentRepository.countByCheckDefinitionId(id);
+        long count = checkAssignmentRepository.countByCheckDefinitionId(id);
         if (count > 0) {
-            throw new ConflictException("Cannot delete Check Definition '" + entity.getName() + "' because it is currently assigned to " + count + " task(s).");
+            throw new ConflictException("Cannot delete Check Definition '" + entity.getName()
+                    + "' because it is currently assigned to " + count + " task(s)/subtask(s).");
+        }
+        if (traineeCheckProgressRepository.existsByCheckDefinitionId(id)) {
+            throw new ConflictException("Cannot delete Check Definition '" + entity.getName()
+                    + "' because trainees have recorded progress history for it.");
         }
         checkDefinitionRepository.delete(entity);
     }

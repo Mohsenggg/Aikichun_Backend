@@ -59,5 +59,31 @@ class DynamicProgressEngineTest {
         assertEquals(new BigDecimal("100.00"), percentage);
         assertEquals(TaskProgressStatus.COMPLETED, status);
     }
-}
 
+    @Test
+    @DisplayName("Should compute dynamic check counts and non-terminating rounding accurately")
+    void testDynamicCheckCountsAndRounding() {
+        assertEquals(new BigDecimal("0.00"), DynamicProgressEngine.calculateTaskProgressPercentage(0, 0));
+        assertEquals(TaskProgressStatus.NOT_STARTED, DynamicProgressEngine.deriveStatus(0, 0));
+
+        assertEquals(new BigDecimal("33.33"), DynamicProgressEngine.calculateTaskProgressPercentage(1, 3));
+        assertEquals(new BigDecimal("0.333333"), DynamicProgressEngine.calculateChecksFraction(1, 3));
+        assertEquals(TaskProgressStatus.IN_PROGRESS, DynamicProgressEngine.deriveStatus(1, 3));
+
+        assertEquals(new BigDecimal("66.67"), DynamicProgressEngine.calculateTaskProgressPercentage(2, 3));
+        assertEquals(new BigDecimal("0.666667"), DynamicProgressEngine.calculateChecksFraction(2, 3));
+
+        assertEquals(new BigDecimal("100.00"), DynamicProgressEngine.calculateTaskProgressPercentage(3, 3));
+        assertEquals(TaskProgressStatus.COMPLETED, DynamicProgressEngine.deriveStatus(3, 3));
+    }
+
+    @Test
+    @DisplayName("Should guard null and zero denominators safely in calculatePercentage and calculateFraction")
+    void testZeroAndNullDenominators() {
+        assertEquals(new BigDecimal("0.00"), DynamicProgressEngine.calculatePercentage(BigDecimal.TEN, BigDecimal.ZERO));
+        assertEquals(new BigDecimal("0.00"), DynamicProgressEngine.calculatePercentage(BigDecimal.TEN, null));
+        assertEquals(new BigDecimal("0.00"), DynamicProgressEngine.calculatePercentage(null, BigDecimal.TEN));
+        assertEquals(new BigDecimal("0.000000"), DynamicProgressEngine.calculateFraction(BigDecimal.ONE, BigDecimal.ZERO));
+        assertEquals(new BigDecimal("41.67"), DynamicProgressEngine.calculatePercentage(BigDecimal.valueOf(50), BigDecimal.valueOf(120)));
+    }
+}

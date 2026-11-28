@@ -1,22 +1,20 @@
 package com.aikichun.config;
 
+import com.aikichun.domain.check.entity.CheckAssignment;
 import com.aikichun.domain.check.entity.CheckDefinition;
-import com.aikichun.domain.check.entity.TaskCheckAssignment;
+import com.aikichun.domain.check.repository.CheckAssignmentRepository;
 import com.aikichun.domain.check.repository.CheckDefinitionRepository;
-import com.aikichun.domain.check.repository.TaskCheckAssignmentRepository;
 import com.aikichun.domain.roadmap.entity.AccessMode;
-import com.aikichun.domain.roadmap.entity.Level;
-import com.aikichun.domain.roadmap.entity.PriorityStage;
+import com.aikichun.domain.roadmap.entity.Phase;
+import com.aikichun.domain.roadmap.entity.PriorityTask;
 import com.aikichun.domain.roadmap.entity.Roadmap;
-import com.aikichun.domain.roadmap.entity.RoadmapStage;
-import com.aikichun.domain.roadmap.entity.RoadmapStageTask;
-import com.aikichun.domain.roadmap.repository.LevelRepository;
-import com.aikichun.domain.roadmap.repository.PriorityStageRepository;
+import com.aikichun.domain.roadmap.entity.Subtask;
+import com.aikichun.domain.roadmap.entity.Task;
+import com.aikichun.domain.roadmap.repository.PhaseRepository;
+import com.aikichun.domain.roadmap.repository.PriorityTaskRepository;
 import com.aikichun.domain.roadmap.repository.RoadmapRepository;
-import com.aikichun.domain.roadmap.repository.RoadmapStageRepository;
-import com.aikichun.domain.roadmap.repository.RoadmapStageTaskRepository;
-import com.aikichun.domain.task.entity.Task;
-import com.aikichun.domain.task.repository.TaskRepository;
+import com.aikichun.domain.roadmap.repository.SubtaskRepository;
+import com.aikichun.domain.roadmap.repository.TaskRepository;
 import com.aikichun.user.entites.AccountStatus;
 import com.aikichun.user.entites.Branch;
 import com.aikichun.user.entites.Role;
@@ -43,13 +41,12 @@ public class DataInitializer implements ApplicationRunner {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final RoadmapRepository roadmapRepository;
-    private final LevelRepository levelRepository;
-    private final PriorityStageRepository priorityStageRepository;
-    private final RoadmapStageRepository roadmapStageRepository;
+    private final PhaseRepository phaseRepository;
+    private final PriorityTaskRepository priorityTaskRepository;
     private final TaskRepository taskRepository;
+    private final SubtaskRepository subtaskRepository;
     private final CheckDefinitionRepository checkDefinitionRepository;
-    private final TaskCheckAssignmentRepository taskCheckAssignmentRepository;
-    private final RoadmapStageTaskRepository roadmapStageTaskRepository;
+    private final CheckAssignmentRepository checkAssignmentRepository;
 
     @Override
     @Transactional
@@ -67,7 +64,7 @@ public class DataInitializer implements ApplicationRunner {
         // 1. Admin
         if (userRepository.findByEmail("admin@aikichun.com").isEmpty()) {
             User admin = User.builder()
-                    .fullName("System Admin")
+                    .fullName("Sensi")
                     .email("admin@aikichun.com")
                     .passwordHash(passwordEncoder.encode("Admin@123"))
                     .dateOfBirth(LocalDate.of(1985, 1, 1))
@@ -113,7 +110,7 @@ public class DataInitializer implements ApplicationRunner {
         // 3. Trainee
         if (userRepository.findByEmail("trainee@aikichun.com").isEmpty()) {
             User trainee = User.builder()
-                    .fullName("Test Trainee")
+                    .fullName("Kareem")
                     .email("trainee@aikichun.com")
                     .passwordHash(passwordEncoder.encode("Trainee@123"))
                     .dateOfBirth(LocalDate.of(2000, 8, 20))
@@ -142,13 +139,13 @@ public class DataInitializer implements ApplicationRunner {
 
         log.info("Seeding default learning roadmap curriculum...");
 
-        // 1. Priority Stage
-        PriorityStage priorityStage = PriorityStage.builder()
+        // 1. Priority Task
+        PriorityTask priorityTask = PriorityTask.builder()
                 .name("Core Fundamentals")
                 .color("#22c55e")
                 .description("Fundamental core syllabus techniques")
                 .build();
-        priorityStage = priorityStageRepository.save(priorityStage);
+        priorityTask = priorityTaskRepository.save(priorityTask);
 
         // 2. Roadmap
         Roadmap roadmap = Roadmap.builder()
@@ -159,38 +156,17 @@ public class DataInitializer implements ApplicationRunner {
                 .build();
         roadmap = roadmapRepository.save(roadmap);
 
-        // 3. Level 1
-        Level level1 = Level.builder()
+        // 3. Phase 1
+        Phase phase1 = Phase.builder()
                 .roadmap(roadmap)
-                .name("Level 1 — 6th Kyu (White Belt)")
+                .name("Phase 1 — 6th Kyu (White Belt)")
                 .description("Foundational stances, balance, and basic joint controls")
-                .position(0)
+                .position(1)
                 .weight(BigDecimal.valueOf(10.00))
                 .build();
-        level1 = levelRepository.save(level1);
+        phase1 = phaseRepository.save(phase1);
 
-        // 4. Stage
-        RoadmapStage stage1 = RoadmapStage.builder()
-                .level(level1)
-                .priorityStage(priorityStage)
-                .code("6K-STG-01")
-                .name("Kamae & Tai Sabaki (Stances & Body Movement)")
-                .position(0)
-                .weight(BigDecimal.valueOf(10.00))
-                .build();
-        stage1 = roadmapStageRepository.save(stage1);
-
-        // 5. Task
-        Task task1 = Task.builder()
-                .code("6K-TSK-01")
-                .title("Shomenuchi Ikkyo (Omote)")
-                .description("First teaching: direct entry against straight strike to the head")
-                .weight(BigDecimal.valueOf(10.00))
-                .active(true)
-                .build();
-        task1 = taskRepository.save(task1);
-
-        // 6. Check Definitions
+        // 4. Check Definitions
         CheckDefinition check1 = CheckDefinition.builder()
                 .name("Posture & Centerline (Shisei & Seichusen)")
                 .description("Maintains upright posture and controls the centerline during execution")
@@ -203,29 +179,62 @@ public class DataInitializer implements ApplicationRunner {
                 .build();
         check2 = checkDefinitionRepository.save(check2);
 
-        // 7. Check Assignments
-        TaskCheckAssignment assign1 = TaskCheckAssignment.builder()
-                .task(task1)
-                .checkDefinition(check1)
+        // 5. Container Task + Subtask
+        Task containerTask = Task.builder()
+                .phase(phase1)
+                .priority(priorityTask)
+                .code("6K-TSK-01")
+                .name("Kamae & Tai Sabaki (Stances & Body Movement)")
+                .description("Core stance and body movement progressions")
+                .position(1)
+                .weight(BigDecimal.valueOf(10.00))
+                .active(true)
                 .build();
-        taskCheckAssignmentRepository.save(assign1);
+        containerTask = taskRepository.save(containerTask);
 
-        TaskCheckAssignment assign2 = TaskCheckAssignment.builder()
-                .task(task1)
-                .checkDefinition(check2)
-                .build();
-        taskCheckAssignmentRepository.save(assign2);
-
-        // 8. Stage Task Link
-        RoadmapStageTask stageTask = RoadmapStageTask.builder()
-                .stage(stage1)
-                .task(task1)
-                .position(0)
+        Subtask subtask1 = Subtask.builder()
+                .task(containerTask)
+                .code("6K-SUB-01")
+                .title("Shomenuchi Ikkyo (Omote)")
+                .description("First teaching: direct entry against straight strike to the head")
+                .weight(BigDecimal.valueOf(10.00))
+                .position(1)
                 .isMain(true)
+                .active(true)
                 .build();
-        roadmapStageTaskRepository.save(stageTask);
+        subtask1 = subtaskRepository.save(subtask1);
+
+        checkAssignmentRepository.save(CheckAssignment.builder()
+                .subtask(subtask1)
+                .checkDefinition(check1)
+                .build());
+        checkAssignmentRepository.save(CheckAssignment.builder()
+                .subtask(subtask1)
+                .checkDefinition(check2)
+                .build());
+
+        // 6. Leaf Task (direct check ownership)
+        Task leafTask = Task.builder()
+                .phase(phase1)
+                .priority(priorityTask)
+                .code("6K-TSK-02")
+                .name("Mae Ukemi (Forward Roll)")
+                .description("Controlled forward breakfall preserving shoulder alignment and recovery")
+                .position(2)
+                .weight(BigDecimal.valueOf(10.00))
+                .active(true)
+                .build();
+        leafTask = taskRepository.save(leafTask);
+
+        checkAssignmentRepository.save(CheckAssignment.builder()
+                .task(leafTask)
+                .checkDefinition(check1)
+                .build());
+        checkAssignmentRepository.save(CheckAssignment.builder()
+                .task(leafTask)
+                .checkDefinition(check2)
+                .build());
 
         log.info("Default learning roadmap seeded successfully.");
     }
 }
-

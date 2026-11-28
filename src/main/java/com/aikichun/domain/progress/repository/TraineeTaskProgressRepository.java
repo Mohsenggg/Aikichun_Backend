@@ -12,11 +12,13 @@ import java.util.UUID;
 @Repository
 public interface TraineeTaskProgressRepository extends JpaRepository<TraineeTaskProgress, Long> {
 
-    Optional<TraineeTaskProgress> findByTraineeIdAndTaskId(UUID traineeId, Long taskId);
+    Optional<TraineeTaskProgress> findByTraineeIdAndSubtaskId(UUID traineeId, Long subtaskId);
 
-    List<TraineeTaskProgress> findByTraineeIdAndTaskIdIn(UUID traineeId, Collection<Long> taskIds);
+    List<TraineeTaskProgress> findByTraineeIdAndSubtaskIdIn(UUID traineeId, Collection<Long> subtaskIds);
 
     List<TraineeTaskProgress> findByTraineeId(UUID traineeId);
 
-    boolean existsByTaskId(Long taskId);
+    boolean existsBySubtaskId(Long subtaskId);
+
+    boolean existsBySubtaskIdIn(Collection<Long> subtaskIds);
 }

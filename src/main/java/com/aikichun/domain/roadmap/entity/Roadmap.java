@@ -4,6 +4,8 @@ import com.aikichun.common.entity.BaseEntity;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
@@ -35,7 +37,7 @@ public class Roadmap extends BaseEntity {
     @Builder.Default
     private boolean isActive = true;
 
-    @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
+    @Enumerated(EnumType.STRING)
     @Column(name = "access_mode", nullable = false, length = 30)
     @Builder.Default
     private AccessMode accessMode = AccessMode.OPEN;
@@ -43,5 +45,5 @@ public class Roadmap extends BaseEntity {
     @OneToMany(mappedBy = "roadmap", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("position ASC")
     @Builder.Default
-    private List<Level> levels = new ArrayList<>();
+    private List<Phase> phases = new ArrayList<>();
 }

@@ -1,7 +1,7 @@
 package com.aikichun.domain.progress.entity;
 
 import com.aikichun.common.entity.BaseEntity;
-import com.aikichun.domain.task.entity.Task;
+import com.aikichun.domain.roadmap.entity.Subtask;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -25,11 +25,11 @@ import java.util.UUID;
 @Table(
     name = "trainee_task_progress",
     uniqueConstraints = {
-        @UniqueConstraint(name = "uq_trainee_task", columnNames = {"trainee_id", "task_id"})
+        @UniqueConstraint(name = "uq_trainee_subtask", columnNames = {"trainee_id", "subtask_id"})
     },
     indexes = {
         @Index(name = "idx_progress_trainee_id", columnList = "trainee_id"),
-        @Index(name = "idx_progress_task_id", columnList = "task_id"),
+        @Index(name = "idx_progress_subtask_id", columnList = "subtask_id"),
         @Index(name = "idx_progress_trainee_status", columnList = "trainee_id, status")
     }
 )
@@ -44,8 +44,8 @@ public class TraineeTaskProgress extends BaseEntity {
     private UUID traineeId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "task_id", nullable = false)
-    private Task task;
+    @JoinColumn(name = "subtask_id", nullable = false)
+    private Subtask subtask;
 
     @Column(name = "knowledge", nullable = false)
     @Builder.Default

@@ -1,25 +1,26 @@
 package com.aikichun.domain.roadmap.controller;
 
-import com.aikichun.domain.roadmap.dto.LevelReorderRequest;
-import com.aikichun.domain.roadmap.dto.LevelRequest;
-import com.aikichun.domain.roadmap.dto.LevelResponse;
-import com.aikichun.domain.roadmap.dto.PriorityStageRequest;
-import com.aikichun.domain.roadmap.dto.PriorityStageResponse;
+import com.aikichun.domain.roadmap.dto.PhaseReorderRequest;
+import com.aikichun.domain.roadmap.dto.PhaseRequest;
+import com.aikichun.domain.roadmap.dto.PhaseResponse;
+import com.aikichun.domain.roadmap.dto.PriorityTaskRequest;
+import com.aikichun.domain.roadmap.dto.PriorityTaskResponse;
 import com.aikichun.domain.roadmap.dto.RoadmapHierarchyResponse;
 import com.aikichun.domain.roadmap.dto.RoadmapRequest;
-import com.aikichun.domain.roadmap.dto.StageReorderRequest;
-import com.aikichun.domain.roadmap.dto.StageRequest;
-import com.aikichun.domain.roadmap.dto.StageResponse;
-import com.aikichun.domain.roadmap.dto.StageWeightRequest;
-import com.aikichun.domain.roadmap.dto.StageTaskMoveRequest;
-import com.aikichun.domain.roadmap.dto.StageTaskPlacementRequest;
-import com.aikichun.domain.roadmap.dto.StageTaskReorderRequest;
-import com.aikichun.domain.roadmap.dto.StageTaskResponse;
-import com.aikichun.domain.roadmap.service.LevelService;
-import com.aikichun.domain.roadmap.service.PriorityStageService;
+import com.aikichun.domain.roadmap.dto.SubtaskCreateRequest;
+import com.aikichun.domain.roadmap.dto.SubtaskMoveRequest;
+import com.aikichun.domain.roadmap.dto.SubtaskReorderRequest;
+import com.aikichun.domain.roadmap.dto.SubtaskResponse;
+import com.aikichun.domain.roadmap.dto.SubtaskUpdateRequest;
+import com.aikichun.domain.roadmap.dto.TaskReorderRequest;
+import com.aikichun.domain.roadmap.dto.TaskRequest;
+import com.aikichun.domain.roadmap.dto.TaskResponse;
+import com.aikichun.domain.roadmap.dto.WeightRequest;
+import com.aikichun.domain.roadmap.service.PhaseService;
+import com.aikichun.domain.roadmap.service.PriorityTaskService;
 import com.aikichun.domain.roadmap.service.RoadmapService;
-import com.aikichun.domain.roadmap.service.RoadmapStageService;
-import com.aikichun.domain.roadmap.service.StageTaskService;
+import com.aikichun.domain.roadmap.service.SubtaskService;
+import com.aikichun.domain.roadmap.service.TaskService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -35,7 +36,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.math.BigDecimal;
 import java.util.List;
 
 @RestController
@@ -44,177 +44,179 @@ import java.util.List;
 public class CoachRoadmapController {
 
     private final RoadmapService roadmapService;
-    private final LevelService levelService;
-    private final PriorityStageService priorityStageService;
-    private final RoadmapStageService roadmapStageService;
-    private final StageTaskService stageTaskService;
+    private final PhaseService phaseService;
+    private final PriorityTaskService priorityTaskService;
+    private final TaskService taskService;
+    private final SubtaskService subtaskService;
 
     // --- Full Roadmap ---
 
     @GetMapping("/roadmap")
     public ResponseEntity<RoadmapHierarchyResponse> getCoachRoadmap(
             @RequestParam(defaultValue = "true") boolean includeInactive) {
-        RoadmapHierarchyResponse response = roadmapService.getCoachRoadmapHierarchy(includeInactive);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(roadmapService.getCoachRoadmapHierarchy(includeInactive));
     }
 
     @PutMapping("/roadmap/{id}")
     public ResponseEntity<RoadmapHierarchyResponse> updateRoadmap(
             @PathVariable Long id,
             @Valid @RequestBody RoadmapRequest request) {
-        RoadmapHierarchyResponse response = roadmapService.updateRoadmap(id, request);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(roadmapService.updateRoadmap(id, request));
     }
 
-    // --- Levels ---
+    // --- Phases ---
 
-    @PostMapping("/levels")
-    public ResponseEntity<LevelResponse> createLevel(@Valid @RequestBody LevelRequest request) {
-        LevelResponse response = levelService.createLevel(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    @PostMapping("/phases")
+    public ResponseEntity<PhaseResponse> createPhase(@Valid @RequestBody PhaseRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(phaseService.createPhase(request));
     }
 
-    @PutMapping("/levels/{id}")
-    public ResponseEntity<LevelResponse> updateLevel(
+    @PutMapping("/phases/{id}")
+    public ResponseEntity<PhaseResponse> updatePhase(
             @PathVariable Long id,
-            @Valid @RequestBody LevelRequest request) {
-        LevelResponse response = levelService.updateLevel(id, request);
-        return ResponseEntity.ok(response);
+            @Valid @RequestBody PhaseRequest request) {
+        return ResponseEntity.ok(phaseService.updatePhase(id, request));
     }
 
-    @DeleteMapping("/levels/{id}")
-    public ResponseEntity<Void> deleteLevel(@PathVariable Long id) {
-        levelService.deleteLevel(id);
+    @PatchMapping("/phases/{id}/weight")
+    public ResponseEntity<PhaseResponse> updatePhaseWeight(
+            @PathVariable Long id,
+            @Valid @RequestBody WeightRequest request) {
+        return ResponseEntity.ok(phaseService.updatePhaseWeight(id, request.getWeight()));
+    }
+
+    @DeleteMapping("/phases/{id}")
+    public ResponseEntity<Void> deletePhase(@PathVariable Long id) {
+        phaseService.deletePhase(id);
         return ResponseEntity.noContent().build();
     }
 
-    @PutMapping("/levels/{id}/weight")
-    public ResponseEntity<LevelResponse> updateLevelWeight(
+    @PutMapping("/phases/reorder")
+    public ResponseEntity<List<PhaseResponse>> reorderPhases(
+            @Valid @RequestBody List<PhaseReorderRequest> requests) {
+        return ResponseEntity.ok(phaseService.reorderPhases(requests));
+    }
+
+    // --- Priority Tasks (Reusable Classification Labels) ---
+
+    @GetMapping("/priority-tasks")
+    public ResponseEntity<List<PriorityTaskResponse>> getAllPriorityTasks() {
+        return ResponseEntity.ok(priorityTaskService.getAllPriorityTasks());
+    }
+
+    @PostMapping("/priority-tasks")
+    public ResponseEntity<PriorityTaskResponse> createPriorityTask(
+            @Valid @RequestBody PriorityTaskRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(priorityTaskService.createPriorityTask(request));
+    }
+
+    @PutMapping("/priority-tasks/{id}")
+    public ResponseEntity<PriorityTaskResponse> updatePriorityTask(
             @PathVariable Long id,
-            @RequestParam BigDecimal weight) {
-        LevelResponse response = levelService.updateLevelWeight(id, weight);
-        return ResponseEntity.ok(response);
+            @Valid @RequestBody PriorityTaskRequest request) {
+        return ResponseEntity.ok(priorityTaskService.updatePriorityTask(id, request));
     }
 
-    @PutMapping("/levels/reorder")
-    public ResponseEntity<List<LevelResponse>> reorderLevels(
-            @Valid @RequestBody List<LevelReorderRequest> requests) {
-        List<LevelResponse> responses = levelService.reorderLevels(requests);
-        return ResponseEntity.ok(responses);
-    }
-
-    // --- Priority Stages (Reusable Classification Labels) ---
-
-    @GetMapping("/priority-stages")
-    public ResponseEntity<List<PriorityStageResponse>> getAllPriorityStages() {
-        List<PriorityStageResponse> responses = priorityStageService.getAllPriorityStages();
-        return ResponseEntity.ok(responses);
-    }
-
-    @PostMapping("/priority-stages")
-    public ResponseEntity<PriorityStageResponse> createPriorityStage(
-            @Valid @RequestBody PriorityStageRequest request) {
-        PriorityStageResponse response = priorityStageService.createPriorityStage(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
-    }
-
-    @PutMapping("/priority-stages/{id}")
-    public ResponseEntity<PriorityStageResponse> updatePriorityStage(
-            @PathVariable Long id,
-            @Valid @RequestBody PriorityStageRequest request) {
-        PriorityStageResponse response = priorityStageService.updatePriorityStage(id, request);
-        return ResponseEntity.ok(response);
-    }
-
-    @DeleteMapping("/priority-stages/{id}")
-    public ResponseEntity<Void> deletePriorityStage(@PathVariable Long id) {
-        priorityStageService.deletePriorityStage(id);
+    @DeleteMapping("/priority-tasks/{id}")
+    public ResponseEntity<Void> deletePriorityTask(@PathVariable Long id) {
+        priorityTaskService.deletePriorityTask(id);
         return ResponseEntity.noContent().build();
     }
 
-    // --- Stages ---
+    // --- Tasks ---
 
-    @PostMapping("/stages")
-    public ResponseEntity<StageResponse> createStage(@Valid @RequestBody StageRequest request) {
-        StageResponse response = roadmapStageService.createStage(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    @PostMapping("/tasks")
+    public ResponseEntity<TaskResponse> createTask(@Valid @RequestBody TaskRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(taskService.createTask(request));
     }
 
-    @PutMapping("/stages/{id}")
-    public ResponseEntity<StageResponse> updateStage(
+    @PutMapping("/tasks/{id}")
+    public ResponseEntity<TaskResponse> updateTask(
             @PathVariable Long id,
-            @Valid @RequestBody StageRequest request) {
-        StageResponse response = roadmapStageService.updateStage(id, request);
-        return ResponseEntity.ok(response);
+            @Valid @RequestBody TaskRequest request) {
+        return ResponseEntity.ok(taskService.updateTask(id, request));
     }
 
-    @PatchMapping("/stages/{id}/weight")
-    public ResponseEntity<StageResponse> updateStageWeight(
+    @PatchMapping("/tasks/{id}/weight")
+    public ResponseEntity<TaskResponse> updateTaskWeight(
             @PathVariable Long id,
-            @Valid @RequestBody StageWeightRequest request) {
-        StageResponse response = roadmapStageService.updateStageWeight(id, request.getWeight());
-        return ResponseEntity.ok(response);
+            @Valid @RequestBody WeightRequest request) {
+        return ResponseEntity.ok(taskService.updateTaskWeight(id, request.getWeight()));
     }
 
-    @DeleteMapping("/stages/{id}")
-    public ResponseEntity<Void> deleteStage(@PathVariable Long id) {
-        roadmapStageService.deleteStage(id);
+    @PatchMapping("/tasks/{id}/deactivate")
+    public ResponseEntity<TaskResponse> deactivateTask(@PathVariable Long id) {
+        return ResponseEntity.ok(taskService.deactivateTask(id));
+    }
+
+    @DeleteMapping("/tasks/{id}")
+    public ResponseEntity<Void> deleteTask(@PathVariable Long id) {
+        taskService.deleteTask(id);
         return ResponseEntity.noContent().build();
     }
 
-    @PutMapping("/stages/reorder")
-    public ResponseEntity<List<StageResponse>> reorderStages(
-            @Valid @RequestBody List<StageReorderRequest> requests) {
-        List<StageResponse> responses = roadmapStageService.reorderStages(requests);
-        return ResponseEntity.ok(responses);
+    @PutMapping("/tasks/reorder")
+    public ResponseEntity<List<TaskResponse>> reorderTasks(
+            @Valid @RequestBody List<TaskReorderRequest> requests) {
+        return ResponseEntity.ok(taskService.reorderTasks(requests));
     }
 
-    // --- Stage Task Management & Main Task ---
+    // --- Subtasks (1:N directly owned by Task) ---
 
-    @PostMapping("/stages/{stageId}/tasks")
-    public ResponseEntity<StageTaskResponse> placeTaskInStage(
-            @PathVariable Long stageId,
-            @Valid @RequestBody StageTaskPlacementRequest request) {
-        StageTaskResponse response = stageTaskService.placeTaskInStage(stageId, request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
-    }
-
-    @DeleteMapping("/stages/{stageId}/tasks/{taskId}")
-    public ResponseEntity<Void> removeTaskFromStage(
-            @PathVariable Long stageId,
-            @PathVariable Long taskId) {
-        stageTaskService.removeTaskFromStage(stageId, taskId);
-        return ResponseEntity.noContent().build();
-    }
-
-    @PutMapping("/stages/{stageId}/tasks/reorder")
-    public ResponseEntity<List<StageTaskResponse>> reorderTasksInStage(
-            @PathVariable Long stageId,
-            @Valid @RequestBody List<StageTaskReorderRequest> requests) {
-        List<StageTaskResponse> responses = stageTaskService.reorderTasksInStage(stageId, requests);
-        return ResponseEntity.ok(responses);
-    }
-
-    @PutMapping("/stages/{stageId}/tasks/{taskId}/move")
-    public ResponseEntity<StageTaskResponse> moveTaskToStage(
-            @PathVariable Long stageId,
+    @PostMapping("/tasks/{taskId}/subtasks")
+    public ResponseEntity<SubtaskResponse> createSubtask(
             @PathVariable Long taskId,
-            @Valid @RequestBody StageTaskMoveRequest request) {
-        StageTaskResponse response = stageTaskService.moveTaskToStage(stageId, taskId, request);
-        return ResponseEntity.ok(response);
+            @Valid @RequestBody SubtaskCreateRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(subtaskService.createSubtask(taskId, request));
     }
 
-    @PutMapping("/stages/{stageId}/tasks/{taskId}/main")
-    public ResponseEntity<StageTaskResponse> setMainTask(
-            @PathVariable Long stageId,
-            @PathVariable Long taskId) {
-        StageTaskResponse response = stageTaskService.setMainTask(stageId, taskId);
-        return ResponseEntity.ok(response);
+    @PutMapping("/subtasks/{id}")
+    public ResponseEntity<SubtaskResponse> updateSubtask(
+            @PathVariable Long id,
+            @Valid @RequestBody SubtaskUpdateRequest request) {
+        return ResponseEntity.ok(subtaskService.updateSubtask(id, request));
     }
 
-    @DeleteMapping("/stages/{stageId}/main-task")
-    public ResponseEntity<Void> removeMainTask(@PathVariable Long stageId) {
-        stageTaskService.removeMainTask(stageId);
+    @PatchMapping("/subtasks/{id}/weight")
+    public ResponseEntity<SubtaskResponse> updateSubtaskWeight(
+            @PathVariable Long id,
+            @Valid @RequestBody WeightRequest request) {
+        return ResponseEntity.ok(subtaskService.updateSubtaskWeight(id, request.getWeight()));
+    }
+
+    @PatchMapping("/subtasks/{id}/deactivate")
+    public ResponseEntity<SubtaskResponse> deactivateSubtask(@PathVariable Long id) {
+        return ResponseEntity.ok(subtaskService.deactivateSubtask(id));
+    }
+
+    @DeleteMapping("/subtasks/{id}")
+    public ResponseEntity<Void> deleteSubtask(@PathVariable Long id) {
+        subtaskService.deleteSubtask(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/tasks/{taskId}/subtasks/reorder")
+    public ResponseEntity<List<SubtaskResponse>> reorderSubtasks(
+            @PathVariable Long taskId,
+            @Valid @RequestBody List<SubtaskReorderRequest> requests) {
+        return ResponseEntity.ok(subtaskService.reorderSubtasks(taskId, requests));
+    }
+
+    @PutMapping("/subtasks/{id}/move")
+    public ResponseEntity<SubtaskResponse> moveSubtask(
+            @PathVariable Long id,
+            @Valid @RequestBody SubtaskMoveRequest request) {
+        return ResponseEntity.ok(subtaskService.moveSubtask(id, request));
+    }
+
+    @PutMapping("/subtasks/{id}/main")
+    public ResponseEntity<SubtaskResponse> setMainSubtask(@PathVariable Long id) {
+        return ResponseEntity.ok(subtaskService.setMainSubtask(id));
+    }
+
+    @DeleteMapping("/tasks/{taskId}/main-subtask")
+    public ResponseEntity<Void> removeMainSubtask(@PathVariable Long taskId) {
+        subtaskService.removeMainSubtask(taskId);
         return ResponseEntity.noContent().build();
     }
 }

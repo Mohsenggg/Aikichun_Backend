@@ -1,152 +1,85 @@
-# Aikichun Progress App — Backend (MVP v1)
+# Aikichun Progress App — Backend
+
+Backend REST API for Aikichun MMA martial arts management, syllabus roadmap, and trainee progression.
 
 ## Quick Start
 
+### 1. Run Locally (Native Windows PostgreSQL)
+Prerequisite: Local PostgreSQL running on port `5432` with database `aikichun_db`.
+
+```powershell
+# Set Java 21 and launch backend (defaults to 'dev' profile)
+$env:JAVA_HOME = "C:\Users\DELL\.jdks\ms-21.0.10"
+.\mvnw.cmd spring-boot:run
+```
+*Loads `application.properties` (shared) and `application-dev.properties` (local PostgreSQL at `localhost:5432/aikichun_db`).*
+
+### 2. Run with Docker Compose
 ```bash
-# 1. Start PostgreSQL
+# Start containerized PostgreSQL (port 5402) and backend
 docker compose up -d
-
-# 2. Setup configuration
-cp src/main/resources/application.yaml.example src/main/resources/application-dev.yaml
-# Edit application-dev.yaml with your credentials
-
-# 3. Build and run
-mvn clean spring-boot:run -Dspring.profiles.active=dev
-
-# 4. Run tests
-mvn test
 ```
 
-## Configuration
-
-The project uses environment-specific configuration files:
-
-- **`application.yaml.example`** - Template for git (no sensitive data)
-- **`application-dev.yaml`** - Local development config (ignored by git)
-- **`application-prod.yaml`** - Production config (ignored by git)
-
-### Setup Steps
-
-1. Copy the example file:
-```bash
-cp src/main/resources/application.yaml.example src/main/resources/application-dev.yaml
+### 3. Run Tests
+```powershell
+$env:JAVA_HOME = "C:\Users\DELL\.jdks\ms-21.0.10"
+.\mvnw.cmd test
 ```
 
-2. Edit `application-dev.yaml` with your credentials or use environment variables
+### 4. Production Deployment (Railway)
+The production profile (`prod`) is configured in `application-prod.properties` and connects to Railway PostgreSQL using environment variables without hardcoded credentials.
+- See detailed guide: [`docs/deployment-railway.md`](docs/deployment-railway.md)
+- Environment variable template: [`.env.example`](.env.example)
 
-### Environment Variables
+---
 
-Override any config value with environment variables:
+## Seeded Accounts & Curriculum
 
-| Variable | Description |
-|---|---|
-| `DB_URL` | PostgreSQL connection URL |
-| `DB_USERNAME` | Database username |
-| `DB_PASSWORD` | Database password |
-| `SMTP_HOST` | SMTP server host |
-| `SMTP_PORT` | SMTP server port |
-| `SMTP_USERNAME` | SMTP username (email) |
-| `SMTP_PASSWORD` | SMTP app password |
-| `AIKICHUN_JWT_SECRET` | JWT signing secret (min 32 chars) |
-| `SMTP_FROM_EMAIL` | From email address |
-| `SMTP_FROM_NAME` | From name |
+The application seeds default users and an initial curriculum automatically on startup (`DataInitializer`):
 
-## Authentication Flow
+| Role | Email | Password | Account Status | Subscription |
+|---|---|---|---|---|
+| `ADMIN` | `admin@aikichun.com` | `Admin@123` | `ACTIVE` | Active (1 Year) |
+| `MODERATOR` | `moderator@aikichun.com` | `Moderator@123` | `ACTIVE` | Active (1 Year) |
+| `MEMBER` (Trainee) | `trainee@aikichun.com` | `Trainee@123` | `ACTIVE` | Active (1 Year) |
 
-1. **Register** → User created with `PENDING_VERIFICATION` status
-2. **Send OTP** → 6-digit code sent to email (expires in 5 minutes)
-3. **Verify OTP** → Email verified, status changed to `ACTIVE`, JWT token issued
-4. **Login** → Only works for verified active users
+- **Default Roadmap**: Aikido Foundation Curriculum (Level 1 — 6th Kyu White Belt, Core Fundamentals stage, and sample technique tasks).
 
-## API Endpoints
+---
 
-| Method | Endpoint | Description | Auth |
-|---|---|---|---|
-| POST | `/api/v1/auth/register` | Register new user (multipart) | Public |
-| POST | `/api/v1/auth/send-otp` | Send OTP to email | Public |
-| POST | `/api/v1/auth/verify-otp` | Verify OTP and activate account | Public |
-| POST | `/api/v1/auth/login` | Login with email/password | Public |
-| POST | `/api/v1/auth/logout` | Logout | Public |
+## API Documentation & Key Endpoints
 
-## Test Registration (curl)
+- **Swagger UI**: [http://localhost:8080/swagger-ui/index.html](http://localhost:8080/swagger-ui/index.html)
+- **OpenAPI JSON**: [http://localhost:8080/v3/api-docs](http://localhost:8080/v3/api-docs)
 
-```bash
-curl -X POST http://localhost:8080/api/v1/auth/register \
-  -F "fullName=Kareem Khater" \
-  -F "email=karee@example.com" \
-  -F "password=Secret123" \
-  -F "dateOfBirth=1999-01-15" \
-  -F "profession=Engineer" \
-  -F "branch=SIX_OF_OCTOBER" \
-  -F "phoneNumber=+201234567890" \
-  -F "phoneNumberEmergency=+201234567891" \
-  -F "hasChronicConditionOrInjury=false" \
-  -F "subscriptionStartMonth=1" \
-  -F "subscriptionStartYear=2026" \
-  -F "profilePhoto=@/path/to/profile.jpg" \
-  -F "idPhoto=@/path/to/id.jpg"
-```
+### Endpoint Overview
 
-## Test OTP Flow (curl)
+| Path | Allowed Roles | Description |
+|---|---|---|
+| `/api/v1/auth/**` | Public | Register, OTP send/verify, Login, Logout |
+| `/api/v1/trainee/{traineeId}/roadmap` | `MEMBER`, `ADMIN` | Trainee syllabus hierarchy & calculated progress |
+| `/api/v1/trainee/{traineeId}/tasks/**` | `MEMBER`, `ADMIN` | Update competency & checklist progress (requires active subscription) |
+| `/api/v1/coach/**` | `ADMIN` | Curriculum management (roadmaps, levels, stages, tasks) |
+| `/api/v1/admin/users/**` | `ADMIN`, `MODERATOR` | User management & administration |
+| `/api/v1/user/**` | Authenticated | Profile & password updates |
 
-```bash
-# Send OTP
-curl -X POST http://localhost:8080/api/v1/auth/send-otp \
-  -H "Content-Type: application/json" \
-  -d '{"email":"kareem@example.com"}'
+---
 
-# Verify OTP (use code from email)
-curl -X POST http://localhost:8080/api/v1/auth/verify-otp \
-  -H "Content-Type: application/json" \
-  -d '{"email":"kareem@example.com","otp":"123456"}'
-```
+## Security & Business Rules
 
-## Test Login (curl)
+- **Roles**: `ADMIN`, `MODERATOR`, `MEMBER`.
+- **Account Statuses**: `PENDING_VERIFICATION`, `ACTIVE`, `INACTIVE`, `BLOCKED`.
+- **BLOCKED Token Revocation**: Accounts changed to `BLOCKED` have previously issued JWTs neutralized immediately at the filter layer (HTTP 401).
+- **IDOR Protection**: Trainees can only view or modify their own progress (`traineeId` checked against JWT subject; Admin override).
+- **Subscription Validation**: Mutating task progress requires both `subscriptionStartDate` and `subscriptionEndDate` to be valid for the current date (HTTP 422 if expired/inactive).
 
-```bash
-curl -X POST http://localhost:8080/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"kareem@example.com","password":"Secret123"}'
-```
+---
 
-## Branches
+## Database Migrations (Flyway)
 
-- `SIX_OF_OCTOBER`
-- `N90_TAGAMO3`
-- `TAHRIR_DOWNTOWN`
-
-## Security
-
-- **JWT TTL**: 12 hours
-- **OTP expiry**: 5 minutes
-- **Password**: min 8 chars, 1 uppercase, 1 digit
-- **Phone**: E.164 format (`+201234567890`)
-- **Files**: max 5 MB each
-- **Email verification**: Required before login
-- **Account status**: PENDING_VERIFICATION → ACTIVE/SUSPENDED/BANNED
-
-## Project Structure
-
-```
-src/main/java/com/aikichun/
-├── auth/              # Authentication services
-│   ├── AuthService.java
-│   ├── EmailService.java
-│   ├── JwtService.java
-│   ├── OtpService.java
-│   ├── AuthController.java
-│   └── dto/           # Request/Response DTOs
-├── config/            # Security configuration
-├── exception/         # Custom exceptions
-├── otp/               # OTP entity & repository
-├── Security/          # JWT filter
-├── storage/           # File storage service
-└── user/              # User entity, repository, DTOs
-```
-
-## Database Migrations
-
-Flyway migrations are located in `src/main/resources/db/migration/`:
+Migrations located in `src/main/resources/db/migration/`:
 - `V1__create_users_table.sql` - Users table
-- `V2__update_branch_constraint.sql` - Branch constraint fix
-- `V3__add_otp_tables.sql` - OTP tables and account status
+- `V2__update_branch_constraint.sql` - Branch constraints
+- `V3__add_otp_tables.sql` - OTP tables
+- `V4__add_otp_type_column.sql` - OTP type support
+- `V5__domain_and_subscription_schema.sql` - Domain schema (roadmaps, levels, stages, tasks, check definitions, progress tracking) and user subscription date columns.

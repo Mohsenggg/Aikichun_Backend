@@ -2,38 +2,32 @@ package com.aikichun.domain.roadmap.service;
 
 import com.aikichun.common.exception.ResourceNotFoundException;
 import com.aikichun.domain.check.dto.CheckDefinitionResponse;
-import com.aikichun.domain.check.repository.TaskCheckAssignmentRepository;
-import com.aikichun.domain.progress.dto.TraineeRoadmapProgressResponse;
-import com.aikichun.domain.progress.dto.TraineeTaskProgressResponse;
-import com.aikichun.domain.progress.engine.DynamicProgressEngine;
+import com.aikichun.domain.check.repository.CheckAssignmentRepository;
 import com.aikichun.domain.progress.service.TraineeProgressService;
-import com.aikichun.domain.roadmap.dto.LevelResponse;
-import com.aikichun.domain.roadmap.dto.PriorityStageResponse;
+import com.aikichun.domain.roadmap.dto.PhaseResponse;
 import com.aikichun.domain.roadmap.dto.RoadmapHierarchyResponse;
 import com.aikichun.domain.roadmap.dto.RoadmapRequest;
-import com.aikichun.domain.roadmap.dto.StageResponse;
-import com.aikichun.domain.roadmap.dto.StageTaskResponse;
-import com.aikichun.domain.roadmap.dto.TraineeLevelResponse;
+import com.aikichun.domain.roadmap.dto.SubtaskResponse;
+import com.aikichun.domain.roadmap.dto.TaskResponse;
 import com.aikichun.domain.roadmap.dto.TraineeRoadmapHierarchyResponse;
-import com.aikichun.domain.roadmap.dto.TraineeStageResponse;
-import com.aikichun.domain.roadmap.dto.TraineeStageTaskResponse;
 import com.aikichun.domain.roadmap.entity.AccessMode;
-import com.aikichun.domain.roadmap.entity.Level;
+import com.aikichun.domain.roadmap.entity.Phase;
 import com.aikichun.domain.roadmap.entity.Roadmap;
-import com.aikichun.domain.roadmap.entity.RoadmapStage;
-import com.aikichun.domain.roadmap.entity.RoadmapStageTask;
+import com.aikichun.domain.roadmap.entity.Subtask;
+import com.aikichun.domain.roadmap.entity.Task;
+import com.aikichun.domain.roadmap.repository.PhaseRepository;
 import com.aikichun.domain.roadmap.repository.RoadmapRepository;
-import com.aikichun.domain.task.dto.TaskResponse;
-import com.aikichun.domain.task.entity.Task;
+import com.aikichun.domain.roadmap.repository.TaskRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -42,8 +36,10 @@ import java.util.stream.Collectors;
 public class RoadmapService {
 
     private final RoadmapRepository roadmapRepository;
+    private final PhaseRepository phaseRepository;
+    private final TaskRepository taskRepository;
+    private final CheckAssignmentRepository checkAssignmentRepository;
     private final TraineeProgressService traineeProgressService;
-    private final TaskCheckAssignmentRepository taskCheckAssignmentRepository;
 
     @Transactional
     public Roadmap getOrCreateActiveRoadmap() {
@@ -63,79 +59,83 @@ public class RoadmapService {
     public RoadmapHierarchyResponse getCoachRoadmapHierarchy(boolean includeInactive) {
         Roadmap roadmap = getOrCreateActiveRoadmap();
 
-        // Batch-load all check assignments for tasks in this roadmap
-        List<Long> allTaskIds = new ArrayList<>();
-        if (roadmap.getLevels() != null) {
-            for (Level level : roadmap.getLevels()) {
-                if (level.getStages() != null) {
-                    for (RoadmapStage stage : level.getStages()) {
-                        if (stage.getStageTasks() != null) {
-                            stage.getStageTasks().forEach(st -> {
-                                if (st.getTask() != null) allTaskIds.add(st.getTask().getId());
-                            });
+        List<Phase> phases = phaseRepository.findAllPhasesWithTasksInRoadmap(roadmap.getId());
+        if (!phases.isEmpty()) {
+            taskRepository.findAllTasksWithSubtasksInRoadmap(roadmap.getId());
+        }
+
+        List<Long> leafTaskIds = new ArrayList<>();
+        List<Long> subtaskIds = new ArrayList<>();
+
+        for (Phase phase : phases) {
+            if (phase.getTasks() == null)
+                continue;
+            for (Task task : phase.getTasks()) {
+                if (task == null)
+                    continue;
+                if (!includeInactive && !task.isActive())
+                    continue;
+                List<Subtask> subtasks = task.getSubtasks();
+                if (subtasks == null || subtasks.isEmpty()) {
+                    leafTaskIds.add(task.getId());
+                } else {
+                    for (Subtask subtask : subtasks) {
+                        if (subtask != null && (includeInactive || subtask.isActive())) {
+                            subtaskIds.add(subtask.getId());
                         }
                     }
                 }
             }
         }
-        Map<Long, List<CheckDefinitionResponse>> checksMap = allTaskIds.isEmpty()
-                ? Map.of()
-                : taskCheckAssignmentRepository.findByTaskIdInWithDefinition(allTaskIds).stream()
+
+        Map<Long, List<CheckDefinitionResponse>> taskChecksMap = leafTaskIds.isEmpty()
+                ? Collections.emptyMap()
+                : checkAssignmentRepository.findByTaskIdInWithDefinition(leafTaskIds).stream()
                         .collect(Collectors.groupingBy(
                                 a -> a.getTask().getId(),
                                 Collectors.mapping(
                                         a -> CheckDefinitionResponse.fromEntity(a.getCheckDefinition()),
-                                        Collectors.toList()
-                                )
-                        ));
+                                        Collectors.toList())));
 
-        List<LevelResponse> levelResponses = new ArrayList<>();
-        if (roadmap.getLevels() != null) {
-            for (Level level : roadmap.getLevels()) {
-                List<StageResponse> stageResponses = new ArrayList<>();
-                if (level.getStages() != null) {
-                    for (RoadmapStage stage : level.getStages()) {
-                        List<StageTaskResponse> taskResponses = new ArrayList<>();
-                        if (stage.getStageTasks() != null) {
-                            for (RoadmapStageTask stageTask : stage.getStageTasks()) {
-                                Task task = stageTask.getTask();
-                                if (task != null && (includeInactive || task.isActive())) {
-                                    List<CheckDefinitionResponse> checks =
-                                            checksMap.getOrDefault(task.getId(), List.of());
-                                    taskResponses.add(StageTaskResponse.fromEntity(stageTask, checks));
-                                }
-                            }
-                        }
+        Map<Long, List<CheckDefinitionResponse>> subtaskChecksMap = subtaskIds.isEmpty()
+                ? Collections.emptyMap()
+                : checkAssignmentRepository.findBySubtaskIdInWithDefinition(subtaskIds).stream()
+                        .collect(Collectors.groupingBy(
+                                a -> a.getSubtask().getId(),
+                                Collectors.mapping(
+                                        a -> CheckDefinitionResponse.fromEntity(a.getCheckDefinition()),
+                                        Collectors.toList())));
 
-                        stageResponses.add(StageResponse.builder()
-                                .id(stage.getId())
-                                .levelId(level.getId())
-                                .priorityStage(PriorityStageResponse.fromEntity(stage.getPriorityStage()))
-                                .code(stage.getCode())
-                                .name(stage.getName())
-                                .link(stage.getLink())
-                                .weight(stage.getWeight())
-                                .position(stage.getPosition())
-                                .tasks(taskResponses)
-                                .createdAt(stage.getCreatedAt())
-                                .updatedAt(stage.getUpdatedAt())
-                                .build());
-                    }
-                }
+        List<PhaseResponse> phaseResponses = new ArrayList<>();
+        for (Phase phase : phases) {
+            List<Task> orderedTasks = phase.getTasks() == null ? Collections.emptyList()
+                    : phase.getTasks().stream()
+                            .filter(Objects::nonNull)
+                            .filter(t -> includeInactive || t.isActive())
+                            .sorted(Comparator.comparingInt(Task::getPosition))
+                            .toList();
 
-                levelResponses.add(LevelResponse.builder()
-                        .id(level.getId())
-                        .roadmapId(roadmap.getId())
-                        .name(level.getName())
-                        .description(level.getDescription())
-                        .link(level.getLink())
-                        .position(level.getPosition())
-                        .weight(level.getWeight())
-                        .stages(stageResponses)
-                        .createdAt(level.getCreatedAt())
-                        .updatedAt(level.getUpdatedAt())
-                        .build());
+            List<TaskResponse> taskResponses = new ArrayList<>();
+            for (Task task : orderedTasks) {
+                List<Subtask> allSubtasks = task.getSubtasks() == null ? Collections.emptyList() : task.getSubtasks();
+                boolean isContainer = !allSubtasks.isEmpty();
+
+                List<SubtaskResponse> subtaskResponses = allSubtasks.stream()
+                        .filter(Objects::nonNull)
+                        .filter(s -> includeInactive || s.isActive())
+                        .sorted(Comparator.comparingInt(Subtask::getPosition))
+                        .map(s -> SubtaskResponse.fromEntity(s,
+                                subtaskChecksMap.getOrDefault(s.getId(), Collections.emptyList())))
+                        .toList();
+
+                List<CheckDefinitionResponse> taskChecks = isContainer
+                        ? Collections.emptyList()
+                        : taskChecksMap.getOrDefault(task.getId(), Collections.emptyList());
+
+                taskResponses.add(TaskResponse.fromEntity(task, isContainer, taskChecks, subtaskResponses));
             }
+
+            phaseResponses.add(PhaseResponse.fromEntity(phase, taskResponses));
         }
 
         return RoadmapHierarchyResponse.builder()
@@ -144,7 +144,7 @@ public class RoadmapService {
                 .description(roadmap.getDescription())
                 .isActive(roadmap.isActive())
                 .accessMode(roadmap.getAccessMode() != null ? roadmap.getAccessMode() : AccessMode.OPEN)
-                .levels(levelResponses)
+                .phases(phaseResponses)
                 .createdAt(roadmap.getCreatedAt())
                 .updatedAt(roadmap.getUpdatedAt())
                 .build();
@@ -153,172 +153,7 @@ public class RoadmapService {
     @Transactional
     public TraineeRoadmapHierarchyResponse getTraineeRoadmapHierarchy(UUID traineeId) {
         Roadmap roadmap = getOrCreateActiveRoadmap();
-
-        // 1. Gather all active tasks in this roadmap
-        List<Long> activeTaskIds = new ArrayList<>();
-        if (roadmap.getLevels() != null) {
-            for (Level level : roadmap.getLevels()) {
-                if (level.getStages() != null) {
-                    for (RoadmapStage stage : level.getStages()) {
-                        if (stage.getStageTasks() != null) {
-                            for (RoadmapStageTask stageTask : stage.getStageTasks()) {
-                                if (stageTask.getTask() != null && stageTask.getTask().isActive()) {
-                                    activeTaskIds.add(stageTask.getTask().getId());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Batch load check assignments and existing trainee progress for active tasks
-        Map<Long, List<CheckDefinitionResponse>> checksMap = activeTaskIds.isEmpty()
-                ? Map.of()
-                : taskCheckAssignmentRepository.findByTaskIdInWithDefinition(activeTaskIds).stream()
-                        .collect(Collectors.groupingBy(
-                                a -> a.getTask().getId(),
-                                Collectors.mapping(
-                                        a -> CheckDefinitionResponse.fromEntity(a.getCheckDefinition()),
-                                        Collectors.toList()
-                                )
-                        ));
-
-        Map<Long, TraineeTaskProgressResponse> progressMap = traineeProgressService.getProgressMapForTrainee(traineeId, activeTaskIds);
-
-        // 3. Assemble hierarchy with computed step, level, and task metrics
-        List<TraineeLevelResponse> levelResponses = new ArrayList<>();
-        if (roadmap.getLevels() != null) {
-            for (Level level : roadmap.getLevels()) {
-                // Compute total stage weight in level
-                BigDecimal totalStageWeightInLevel = BigDecimal.ZERO;
-                if (level.getStages() != null) {
-                    for (RoadmapStage stage : level.getStages()) {
-                        BigDecimal sw = stage.getWeight() != null ? stage.getWeight() : BigDecimal.valueOf(10.00);
-                        totalStageWeightInLevel = totalStageWeightInLevel.add(sw);
-                    }
-                }
-
-                BigDecimal earnedStagePointsInLevel = BigDecimal.ZERO;
-                List<TraineeStageResponse> stageResponses = new ArrayList<>();
-
-                if (level.getStages() != null) {
-                    for (RoadmapStage stage : level.getStages()) {
-                        BigDecimal stageWeight = stage.getWeight() != null ? stage.getWeight() : BigDecimal.valueOf(10.00);
-                        BigDecimal percentageOfLevel = DynamicProgressEngine.calculatePercentage(stageWeight, totalStageWeightInLevel);
-
-                        BigDecimal totalTaskWeightWithChecks = BigDecimal.ZERO;
-                        BigDecimal earnedTaskPoints = BigDecimal.ZERO;
-                        List<TraineeStageTaskResponse> taskResponses = new ArrayList<>();
-
-                        if (stage.getStageTasks() != null) {
-                            for (RoadmapStageTask stageTask : stage.getStageTasks()) {
-                                Task task = stageTask.getTask();
-                                if (task != null && task.isActive()) {
-                                    List<CheckDefinitionResponse> taskChecks =
-                                            checksMap.getOrDefault(task.getId(), List.of());
-
-                                    TraineeTaskProgressResponse taskProgress = progressMap.get(task.getId());
-                                    if (taskProgress == null) {
-                                        taskProgress = TraineeTaskProgressResponse.defaultForTask(
-                                                traineeId,
-                                                task.getId(),
-                                                stage.getId(),
-                                                task.getTitle()
-                                        );
-                                    } else {
-                                        taskProgress.setStageId(stage.getId());
-                                    }
-
-                                    int totalChecks = taskProgress.getTotalChecksCount();
-                                    int completedChecks = taskProgress.getCompletedChecksCount();
-                                    BigDecimal taskWeight = task.getWeight() != null ? task.getWeight() : BigDecimal.valueOf(10.00);
-
-                                    // Zero-check tasks are excluded from the step denominator
-                                    if (totalChecks > 0) {
-                                        totalTaskWeightWithChecks = totalTaskWeightWithChecks.add(taskWeight);
-                                        double taskFraction = (double) completedChecks / (double) totalChecks;
-                                        earnedTaskPoints = earnedTaskPoints.add(taskWeight.multiply(BigDecimal.valueOf(taskFraction)));
-                                    }
-
-                                    taskResponses.add(TraineeStageTaskResponse.builder()
-                                            .id(stageTask.getId())
-                                            .stageId(stage.getId())
-                                            .task(TaskResponse.fromEntity(task, taskChecks))
-                                            .position(stageTask.getPosition())
-                                            .isMain(stageTask.isMain())
-                                            .progress(taskProgress)
-                                            .build());
-                                }
-                            }
-                        }
-
-                        BigDecimal stageProgressPercentage = DynamicProgressEngine.calculatePercentage(earnedTaskPoints, totalTaskWeightWithChecks);
-                        double stageFraction = stageProgressPercentage.divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP).doubleValue();
-                        earnedStagePointsInLevel = earnedStagePointsInLevel.add(stageWeight.multiply(BigDecimal.valueOf(stageFraction)));
-
-                        stageResponses.add(TraineeStageResponse.builder()
-                                .id(stage.getId())
-                                .levelId(level.getId())
-                                .priorityStage(PriorityStageResponse.fromEntity(stage.getPriorityStage()))
-                                .code(stage.getCode())
-                                .name(stage.getName())
-                                .link(stage.getLink())
-                                .weight(stage.getWeight())
-                                .position(stage.getPosition())
-                                .progressPercentage(stageProgressPercentage)
-                                .percentageOfLevel(percentageOfLevel)
-                                .tasks(taskResponses)
-                                .build());
-                    }
-                }
-
-                BigDecimal levelProgressPercentage = DynamicProgressEngine.calculatePercentage(earnedStagePointsInLevel, totalStageWeightInLevel);
-
-                levelResponses.add(TraineeLevelResponse.builder()
-                        .id(level.getId())
-                        .roadmapId(roadmap.getId())
-                        .name(level.getName())
-                        .description(level.getDescription())
-                        .link(level.getLink())
-                        .position(level.getPosition())
-                        .weight(level.getWeight())
-                        .progressPercentage(levelProgressPercentage)
-                        .stepsCount(stageResponses.size())
-                        .stages(stageResponses)
-                        .build());
-            }
-        }
-
-        // 4. Resolve access control / locking
-        AccessMode accessMode = roadmap.getAccessMode() != null ? roadmap.getAccessMode() : AccessMode.OPEN;
-        if (accessMode == AccessMode.OPEN) {
-            levelResponses.forEach(lvl -> lvl.setLocked(false));
-        } else if (accessMode == AccessMode.PROGRESSIVE) {
-            // Find the first level not 100% completed
-            int unlockedMaxPosition = Integer.MAX_VALUE;
-            for (TraineeLevelResponse lvl : levelResponses) {
-                if (lvl.getProgressPercentage() == null || lvl.getProgressPercentage().compareTo(BigDecimal.valueOf(100.00)) < 0) {
-                    unlockedMaxPosition = lvl.getPosition();
-                    break;
-                }
-            }
-            final int maxPos = unlockedMaxPosition;
-            levelResponses.forEach(lvl -> lvl.setLocked(lvl.getPosition() > maxPos));
-        }
-
-        // 5. Calculate dynamic overall progress summary
-        TraineeRoadmapProgressResponse progressSummary = traineeProgressService.calculateRoadmapProgress(traineeId, roadmap.getId());
-
-        return TraineeRoadmapHierarchyResponse.builder()
-                .id(roadmap.getId())
-                .name(roadmap.getName())
-                .description(roadmap.getDescription())
-                .isActive(roadmap.isActive())
-                .accessMode(accessMode)
-                .levels(levelResponses)
-                .progressSummary(progressSummary)
-                .build();
+        return traineeProgressService.buildTraineeHierarchy(traineeId, roadmap);
     }
 
     @Transactional
@@ -337,7 +172,7 @@ public class RoadmapService {
             roadmap.setAccessMode(request.getAccessMode());
         }
 
-        Roadmap saved = roadmapRepository.save(roadmap);
+        roadmapRepository.save(roadmap);
         return getCoachRoadmapHierarchy(true);
     }
 }

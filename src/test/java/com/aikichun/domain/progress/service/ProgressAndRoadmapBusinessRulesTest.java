@@ -1,24 +1,24 @@
 package com.aikichun.domain.progress.service;
 
+import com.aikichun.common.exception.BusinessRuleException;
+import com.aikichun.domain.check.entity.CheckAssignment;
 import com.aikichun.domain.check.entity.CheckDefinition;
-import com.aikichun.domain.check.entity.TaskCheckAssignment;
+import com.aikichun.domain.check.repository.CheckAssignmentRepository;
 import com.aikichun.domain.check.repository.CheckDefinitionRepository;
-import com.aikichun.domain.check.repository.TaskCheckAssignmentRepository;
 import com.aikichun.domain.progress.dto.TraineeRoadmapProgressResponse;
-import com.aikichun.domain.progress.entity.TaskProgressStatus;
-import com.aikichun.domain.progress.entity.TraineeTaskCheckProgress;
-import com.aikichun.domain.progress.entity.TraineeTaskProgress;
-import com.aikichun.domain.progress.repository.TraineeTaskCheckProgressRepository;
+import com.aikichun.domain.progress.entity.TraineeCheckProgress;
+import com.aikichun.domain.progress.repository.TraineeCheckProgressRepository;
 import com.aikichun.domain.progress.repository.TraineeTaskProgressRepository;
-import com.aikichun.domain.roadmap.entity.Level;
+import com.aikichun.domain.roadmap.dto.TraineeRoadmapHierarchyResponse;
+import com.aikichun.domain.roadmap.entity.AccessMode;
+import com.aikichun.domain.roadmap.entity.Phase;
 import com.aikichun.domain.roadmap.entity.Roadmap;
-import com.aikichun.domain.roadmap.entity.RoadmapStage;
-import com.aikichun.domain.roadmap.entity.RoadmapStageTask;
-import com.aikichun.domain.roadmap.repository.LevelRepository;
-import com.aikichun.domain.roadmap.repository.RoadmapStageRepository;
-import com.aikichun.domain.roadmap.repository.RoadmapStageTaskRepository;
-import com.aikichun.domain.task.entity.Task;
-import com.aikichun.domain.task.service.TaskService;
+import com.aikichun.domain.roadmap.entity.Subtask;
+import com.aikichun.domain.roadmap.entity.Task;
+import com.aikichun.domain.roadmap.repository.PhaseRepository;
+import com.aikichun.domain.roadmap.repository.RoadmapRepository;
+import com.aikichun.domain.roadmap.repository.SubtaskRepository;
+import com.aikichun.domain.roadmap.repository.TaskRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,9 +30,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
@@ -40,226 +42,325 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class ProgressAndRoadmapBusinessRulesTest {
 
-    @Mock
-    private TraineeTaskProgressRepository progressRepository;
+        @Mock
+        private TraineeTaskProgressRepository legacyProgressRepository;
 
-    @Mock
-    private RoadmapStageTaskRepository stageTaskRepository;
+        @Mock
+        private TraineeCheckProgressRepository traineeCheckProgressRepository;
 
-    @Mock
-    private TraineeTaskCheckProgressRepository traineeTaskCheckProgressRepository;
+        @Mock
+        private CheckAssignmentRepository checkAssignmentRepository;
 
-    @Mock
-    private TaskCheckAssignmentRepository taskCheckAssignmentRepository;
+        @Mock
+        private CheckDefinitionRepository checkDefinitionRepository;
 
-    @Mock
-    private CheckDefinitionRepository checkDefinitionRepository;
+        @Mock
+        private RoadmapRepository roadmapRepository;
 
-    @Mock
-    private RoadmapStageRepository stageRepository;
+        @Mock
+        private PhaseRepository phaseRepository;
 
-    @Mock
-    private LevelRepository levelRepository;
+        @Mock
+        private TaskRepository taskRepository;
 
-    @Mock
-    private TaskService taskService;
+        @Mock
+        private SubtaskRepository subtaskRepository;
 
-    @InjectMocks
-    private TraineeProgressService progressService;
+        @InjectMocks
+        private TraineeProgressService progressService;
 
-    private final UUID traineeId = UUID.randomUUID();
+        private final UUID traineeId = UUID.randomUUID();
 
-    private Roadmap roadmap;
-    private Level level;
-    private RoadmapStage stage;
-    private Task taskA;
-    private Task taskB;
-    private Task taskC;
-    private RoadmapStageTask stageTaskA;
-    private RoadmapStageTask stageTaskB;
-    private RoadmapStageTask stageTaskC;
+        private Roadmap roadmap;
+        private Phase phase;
+        private Task containerTask;
+        private Subtask subA;
+        private Subtask subB;
+        private Subtask subC;
 
-    @BeforeEach
-    void setUp() {
-        roadmap = Roadmap.builder().name("Core Curriculum").isActive(true).build();
-        roadmap.setId(1L);
+        @BeforeEach
+        void setUp() {
+                roadmap = Roadmap.builder().name("Core Curriculum").isActive(true).accessMode(AccessMode.OPEN).build();
+                roadmap.setId(1L);
 
-        level = Level.builder().roadmap(roadmap).name("Level 1").weight(BigDecimal.valueOf(10.00)).position(1).build();
-        level.setId(1L);
+                phase = Phase.builder().roadmap(roadmap).name("Phase 1").weight(BigDecimal.valueOf(10.00)).position(1)
+                                .build();
+                phase.setId(1L);
 
-        stage = RoadmapStage.builder().level(level).name("Basic Configuration").weight(BigDecimal.valueOf(10.00)).position(1).build();
-        stage.setId(1L);
+                containerTask = Task.builder().phase(phase).name("Basic Configuration")
+                                .weight(BigDecimal.valueOf(10.00)).position(1).active(true).build();
+                containerTask.setId(10L);
 
-        // Task A: weight 20
-        taskA = Task.builder().code("T-01").title("Task A").weight(BigDecimal.valueOf(20.00)).active(true).build();
-        taskA.setId(101L);
+                subA = Subtask.builder().task(containerTask).code("S-01").title("Subtask A")
+                                .weight(BigDecimal.valueOf(20.00)).position(1).isMain(false).active(true).build();
+                subA.setId(101L);
 
-        // Task B: weight 30
-        taskB = Task.builder().code("T-02").title("Task B").weight(BigDecimal.valueOf(30.00)).active(true).build();
-        taskB.setId(102L);
+                subB = Subtask.builder().task(containerTask).code("S-02").title("Subtask B")
+                                .weight(BigDecimal.valueOf(30.00)).position(2).isMain(true).active(true).build();
+                subB.setId(102L);
 
-        // Task C: weight 50
-        taskC = Task.builder().code("T-03").title("Task C").weight(BigDecimal.valueOf(50.00)).active(true).build();
-        taskC.setId(103L);
+                subC = Subtask.builder().task(containerTask).code("S-03").title("Subtask C")
+                                .weight(BigDecimal.valueOf(50.00)).position(3).isMain(false).active(true).build();
+                subC.setId(103L);
 
-        stageTaskA = RoadmapStageTask.builder().stage(stage).task(taskA).position(1).isMain(false).build();
-        stageTaskB = RoadmapStageTask.builder().stage(stage).task(taskB).position(2).isMain(true).build();
-        stageTaskC = RoadmapStageTask.builder().stage(stage).task(taskC).position(3).isMain(false).build();
+                containerTask.setSubtasks(new ArrayList<>(List.of(subA, subB, subC)));
+                phase.setTasks(new ArrayList<>(List.of(containerTask)));
+        }
 
-        stage.setStageTasks(new ArrayList<>(List.of(stageTaskA, stageTaskB, stageTaskC)));
-        level.setStages(new ArrayList<>(List.of(stage)));
-    }
+        @Test
+        @DisplayName("Should dynamically calculate weighted roadmap progress for Container Task subtasks")
+        void testWeightedRoadmapProgressCalculation() {
+                CheckDefinition def1 = buildCheckDef(1L, "Check 1");
+                CheckDefinition def2 = buildCheckDef(2L, "Check 2");
+                CheckDefinition def3 = buildCheckDef(3L, "Check 3");
+                CheckDefinition def4 = buildCheckDef(4L, "Check 4");
 
-    @Test
-    @DisplayName("Should dynamically calculate weighted roadmap progress correctly")
-    void testWeightedRoadmapProgressCalculation() {
-        CheckDefinition def1 = CheckDefinition.builder().name("Check 1").build();
-        def1.setId(1L);
-        CheckDefinition def2 = CheckDefinition.builder().name("Check 2").build();
-        def2.setId(2L);
-        CheckDefinition def3 = CheckDefinition.builder().name("Check 3").build();
-        def3.setId(3L);
-        CheckDefinition def4 = CheckDefinition.builder().name("Check 4").build();
-        def4.setId(4L);
+                List<CheckAssignment> assignments = List.of(
+                                subtaskAssign(subA, def1), subtaskAssign(subA, def2), subtaskAssign(subA, def3),
+                                subtaskAssign(subA, def4),
+                                subtaskAssign(subB, def1), subtaskAssign(subB, def2), subtaskAssign(subB, def3),
+                                subtaskAssign(subB, def4),
+                                subtaskAssign(subC, def1), subtaskAssign(subC, def2), subtaskAssign(subC, def3),
+                                subtaskAssign(subC, def4));
 
-        // Task A: 4 checks, all 4 completed (100%)
-        TaskCheckAssignment a1 = TaskCheckAssignment.builder().task(taskA).checkDefinition(def1).build();
-        TaskCheckAssignment a2 = TaskCheckAssignment.builder().task(taskA).checkDefinition(def2).build();
-        TaskCheckAssignment a3 = TaskCheckAssignment.builder().task(taskA).checkDefinition(def3).build();
-        TaskCheckAssignment a4 = TaskCheckAssignment.builder().task(taskA).checkDefinition(def4).build();
+                List<TraineeCheckProgress> progresses = List.of(
+                                subtaskProg(subA, def1, true), subtaskProg(subA, def2, true),
+                                subtaskProg(subA, def3, true), subtaskProg(subA, def4, true),
+                                subtaskProg(subB, def1, true), subtaskProg(subB, def2, true));
 
-        // Task B: 4 checks, 2 completed (50%)
-        TaskCheckAssignment b1 = TaskCheckAssignment.builder().task(taskB).checkDefinition(def1).build();
-        TaskCheckAssignment b2 = TaskCheckAssignment.builder().task(taskB).checkDefinition(def2).build();
-        TaskCheckAssignment b3 = TaskCheckAssignment.builder().task(taskB).checkDefinition(def3).build();
-        TaskCheckAssignment b4 = TaskCheckAssignment.builder().task(taskB).checkDefinition(def4).build();
+                when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase));
+                when(checkAssignmentRepository.findBySubtaskIdInWithDefinition(anyCollection()))
+                                .thenReturn(assignments);
+                when(traineeCheckProgressRepository.findByTraineeIdAndSubtaskIdInWithDefinition(eq(traineeId),
+                                anyCollection()))
+                                .thenReturn(progresses);
 
-        // Task C: 4 checks, 0 completed (0%)
-        TaskCheckAssignment c1 = TaskCheckAssignment.builder().task(taskC).checkDefinition(def1).build();
-        TaskCheckAssignment c2 = TaskCheckAssignment.builder().task(taskC).checkDefinition(def2).build();
-        TaskCheckAssignment c3 = TaskCheckAssignment.builder().task(taskC).checkDefinition(def3).build();
-        TaskCheckAssignment c4 = TaskCheckAssignment.builder().task(taskC).checkDefinition(def4).build();
+                // 20*(4/4) + 30*(2/4) + 50*(0/4) = 35 / 100 = 35.00%
+                TraineeRoadmapProgressResponse response = progressService.calculateRoadmapProgress(traineeId, 1L);
 
-        // Check progress records for Trainee
-        TraineeTaskCheckProgress cpA1 = TraineeTaskCheckProgress.builder().traineeId(traineeId).task(taskA).checkDefinition(def1).completed(true).build();
-        TraineeTaskCheckProgress cpA2 = TraineeTaskCheckProgress.builder().traineeId(traineeId).task(taskA).checkDefinition(def2).completed(true).build();
-        TraineeTaskCheckProgress cpA3 = TraineeTaskCheckProgress.builder().traineeId(traineeId).task(taskA).checkDefinition(def3).completed(true).build();
-        TraineeTaskCheckProgress cpA4 = TraineeTaskCheckProgress.builder().traineeId(traineeId).task(taskA).checkDefinition(def4).completed(true).build();
+                assertEquals(new BigDecimal("35.00"), response.getOverallProgressPercentage());
+                assertEquals(new BigDecimal("10.00"), response.getTotalCurriculumWeight());
+                assertEquals(new BigDecimal("3.50"), response.getEarnedWeightedPoints());
+                assertEquals(3, response.getTotalTasksCount());
+                assertEquals(1, response.getCompletedTasksCount());
+                assertEquals(1, response.getInProgressTasksCount());
+        }
 
-        TraineeTaskCheckProgress cpB1 = TraineeTaskCheckProgress.builder().traineeId(traineeId).task(taskB).checkDefinition(def1).completed(true).build();
-        TraineeTaskCheckProgress cpB2 = TraineeTaskCheckProgress.builder().traineeId(traineeId).task(taskB).checkDefinition(def2).completed(true).build();
+        @Test
+        @DisplayName("Adding a new subtask automatically normalizes denominator without modifying trainee records")
+        void testRoadmapEvolutionWithNewSubtask() {
+                CheckDefinition def1 = buildCheckDef(1L, "Check 1");
 
-        when(levelRepository.findAllActiveLevelsWithHierarchyInRoadmap(1L))
-                .thenReturn(List.of(level));
+                Subtask subD = Subtask.builder().task(containerTask).code("S-04").title("Subtask D")
+                                .weight(BigDecimal.valueOf(20.00)).position(4).isMain(false).active(true).build();
+                subD.setId(104L);
+                containerTask.setSubtasks(new ArrayList<>(List.of(subA, subB, subC, subD)));
 
-        when(taskCheckAssignmentRepository.findByTaskIdInWithDefinition(anyCollection()))
-                .thenReturn(List.of(a1, a2, a3, a4, b1, b2, b3, b4, c1, c2, c3, c4));
+                when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase));
+                when(checkAssignmentRepository.findBySubtaskIdInWithDefinition(anyCollection()))
+                                .thenReturn(List.of(subtaskAssign(subA, def1), subtaskAssign(subB, def1),
+                                                subtaskAssign(subC, def1), subtaskAssign(subD, def1)));
+                when(traineeCheckProgressRepository.findByTraineeIdAndSubtaskIdInWithDefinition(eq(traineeId),
+                                anyCollection()))
+                                .thenReturn(List.of(subtaskProg(subA, def1, true), subtaskProg(subB, def1, true)));
 
-        when(traineeTaskCheckProgressRepository.findByTraineeIdAndTaskIdInWithDefinition(eq(traineeId), anyCollection()))
-                .thenReturn(List.of(cpA1, cpA2, cpA3, cpA4, cpB1, cpB2));
+                // Earned = 50 / 120 = 41.67%
+                TraineeRoadmapProgressResponse response = progressService.calculateRoadmapProgress(traineeId, 1L);
 
-        // Calculation:
-        // Total task weight = 20 + 30 + 50 = 100
-        // Task A contribution: 20 * (4/4) = 20
-        // Task B contribution: 30 * (2/4) = 15
-        // Task C contribution: 50 * (0/4) = 0
-        // Earned task weight in step = 35.00
-        // Step progress fraction = 35 / 100 = 0.35 (35%)
-        // Level progress fraction = 0.35 (35%)
-        // Overall roadmap = 35.00%
-        TraineeRoadmapProgressResponse response = progressService.calculateRoadmapProgress(traineeId, 1L);
+                assertEquals(new BigDecimal("41.67"), response.getOverallProgressPercentage());
+                assertEquals(new BigDecimal("10.00"), response.getTotalCurriculumWeight());
+                assertEquals(new BigDecimal("4.17"), response.getEarnedWeightedPoints());
+                assertEquals(4, response.getTotalTasksCount());
+                assertEquals(2, response.getCompletedTasksCount());
+        }
 
-        assertEquals(new BigDecimal("35.00"), response.getOverallProgressPercentage());
-        assertEquals(new BigDecimal("10.00"), response.getTotalCurriculumWeight());
-        assertEquals(new BigDecimal("3.50"), response.getEarnedWeightedPoints());
-        assertEquals(3, response.getTotalTasksCount());
-        assertEquals(1, response.getCompletedTasksCount());
-        assertEquals(1, response.getInProgressTasksCount());
-    }
+        @Test
+        @DisplayName("Subtasks with zero assigned checks are excluded from Container Task denominator")
+        void testZeroCheckSubtaskExclusionFromDenominator() {
+                CheckDefinition def1 = buildCheckDef(1L, "Check 1");
 
-    @Test
-    @DisplayName("Adding a new task to roadmap automatically normalizes denominator without modifying trainee records")
-    void testRoadmapEvolutionWithNewTask() {
-        CheckDefinition def1 = CheckDefinition.builder().name("Check 1").build();
-        def1.setId(1L);
+                when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase));
+                when(checkAssignmentRepository.findBySubtaskIdInWithDefinition(anyCollection()))
+                                .thenReturn(List.of(subtaskAssign(subA, def1)));
+                when(traineeCheckProgressRepository.findByTraineeIdAndSubtaskIdInWithDefinition(eq(traineeId),
+                                anyCollection()))
+                                .thenReturn(List.of(subtaskProg(subA, def1, true)));
 
-        // Coach adds Task D: weight 20
-        Task taskD = Task.builder().code("T-04").title("Task D").weight(BigDecimal.valueOf(20.00)).active(true).build();
-        taskD.setId(104L);
-        RoadmapStageTask stageTaskD = RoadmapStageTask.builder().stage(stage).task(taskD).position(4).isMain(false).build();
+                TraineeRoadmapProgressResponse response = progressService.calculateRoadmapProgress(traineeId, 1L);
 
-        stage.setStageTasks(new ArrayList<>(List.of(stageTaskA, stageTaskB, stageTaskC, stageTaskD)));
+                assertEquals(new BigDecimal("100.00"), response.getOverallProgressPercentage());
+                assertEquals(new BigDecimal("10.00"), response.getTotalCurriculumWeight());
+                assertEquals(new BigDecimal("10.00"), response.getEarnedWeightedPoints());
+                assertEquals(3, response.getTotalTasksCount());
+                assertEquals(1, response.getCompletedTasksCount());
+        }
 
-        // Task A (20): 1 check, completed 100%
-        TaskCheckAssignment a1 = TaskCheckAssignment.builder().task(taskA).checkDefinition(def1).build();
-        // Task B (30): 1 check, completed 100%
-        TaskCheckAssignment b1 = TaskCheckAssignment.builder().task(taskB).checkDefinition(def1).build();
-        // Task C (50): 1 check, 0%
-        TaskCheckAssignment c1 = TaskCheckAssignment.builder().task(taskC).checkDefinition(def1).build();
-        // Task D (20): 1 check, 0%
-        TaskCheckAssignment d1 = TaskCheckAssignment.builder().task(taskD).checkDefinition(def1).build();
+        @Test
+        @DisplayName("Pure Leaf Task roadmap (zero subtasks) calculates progress without empty-subtask short-circuit")
+        void testPureLeafTaskRoadmap() {
+                CheckDefinition def1 = buildCheckDef(1L, "Form");
+                CheckDefinition def2 = buildCheckDef(2L, "Speed");
 
-        TraineeTaskCheckProgress cpA1 = TraineeTaskCheckProgress.builder().traineeId(traineeId).task(taskA).checkDefinition(def1).completed(true).build();
-        TraineeTaskCheckProgress cpB1 = TraineeTaskCheckProgress.builder().traineeId(traineeId).task(taskB).checkDefinition(def1).completed(true).build();
+                Task leaf1 = Task.builder().phase(phase).name("Leaf 1").weight(BigDecimal.valueOf(30.00)).position(1)
+                                .active(true).build();
+                leaf1.setId(201L);
+                Task leaf2 = Task.builder().phase(phase).name("Leaf 2").weight(BigDecimal.valueOf(70.00)).position(2)
+                                .active(true).build();
+                leaf2.setId(202L);
+                phase.setTasks(new ArrayList<>(List.of(leaf1, leaf2)));
 
-        when(levelRepository.findAllActiveLevelsWithHierarchyInRoadmap(1L))
-                .thenReturn(List.of(level));
+                when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase));
+                when(checkAssignmentRepository.findByTaskIdInWithDefinition(anyCollection()))
+                                .thenReturn(List.of(taskAssign(leaf1, def1), taskAssign(leaf1, def2),
+                                                taskAssign(leaf2, def1)));
+                when(traineeCheckProgressRepository.findByTraineeIdAndTaskIdInWithDefinition(eq(traineeId),
+                                anyCollection()))
+                                .thenReturn(List.of(taskProg(leaf1, def1, true), taskProg(leaf2, def1, true)));
 
-        when(taskCheckAssignmentRepository.findByTaskIdInWithDefinition(anyCollection()))
-                .thenReturn(List.of(a1, b1, c1, d1));
+                // leaf1 = 1/2 = 0.5 -> 30 * 0.5 = 15; leaf2 = 1/1 = 1.0 -> 70 * 1.0 = 70; Phase
+                // = 85 / 100 = 85.00%
+                TraineeRoadmapProgressResponse response = progressService.calculateRoadmapProgress(traineeId, 1L);
 
-        when(traineeTaskCheckProgressRepository.findByTraineeIdAndTaskIdInWithDefinition(eq(traineeId), anyCollection()))
-                .thenReturn(List.of(cpA1, cpB1));
+                assertEquals(new BigDecimal("85.00"), response.getOverallProgressPercentage());
+                assertEquals(2, response.getTotalTasksCount());
+                assertEquals(1, response.getCompletedTasksCount());
+                assertEquals(1, response.getInProgressTasksCount());
+        }
 
-        // Earned = 20 * 1.0 + 30 * 1.0 = 50
-        // Total tasks weight = 120
-        // Step progress = (50 / 120) * 100 = 41.67%
-        // Level has 1 step (weight 10), Roadmap has 1 level (weight 10)
-        // Earned points = 4.17
-        TraineeRoadmapProgressResponse response = progressService.calculateRoadmapProgress(traineeId, 1L);
+        @Test
+        @DisplayName("Mixed Leaf + Container Tasks + zero-check Leaf Task + inactive Task follow canonical math with zero drift")
+        void testMixedLeafAndContainerWithRoundingAndInactiveTask() {
+                CheckDefinition def1 = buildCheckDef(1L, "Check 1");
+                CheckDefinition def2 = buildCheckDef(2L, "Check 2");
+                CheckDefinition def3 = buildCheckDef(3L, "Check 3");
 
-        assertEquals(new BigDecimal("41.67"), response.getOverallProgressPercentage());
-        assertEquals(new BigDecimal("10.00"), response.getTotalCurriculumWeight());
-        assertEquals(new BigDecimal("4.17"), response.getEarnedWeightedPoints());
-        assertEquals(4, response.getTotalTasksCount());
-        assertEquals(2, response.getCompletedTasksCount());
-    }
+                // Container task weight 30: 1 active subtask with 1/3 checks done (fraction
+                // 0.333333)
+                Subtask onlySub = Subtask.builder().task(containerTask).title("Sub 1").weight(BigDecimal.valueOf(10.00))
+                                .position(1).active(true).build();
+                onlySub.setId(301L);
+                containerTask.setWeight(BigDecimal.valueOf(30.00));
+                containerTask.setSubtasks(new ArrayList<>(List.of(onlySub)));
 
-    @Test
-    @DisplayName("Tasks with zero assigned checks are excluded from step progress calculation denominator")
-    void testZeroCheckTaskExclusionFromDenominator() {
-        CheckDefinition def1 = CheckDefinition.builder().name("Check 1").build();
-        def1.setId(1L);
+                // Leaf task weight 30: 1/3 checks done (fraction 0.333333)
+                Task leafTask = Task.builder().phase(phase).name("Leaf 1/3").weight(BigDecimal.valueOf(30.00))
+                                .position(2).active(true).build();
+                leafTask.setId(202L);
 
-        // Task A (20): 1 check, completed (100%)
-        TaskCheckAssignment a1 = TaskCheckAssignment.builder().task(taskA).checkDefinition(def1).build();
-        // Task B (30): 0 checks assigned!
-        // Task C (50): 0 checks assigned!
+                // Zero-check leaf task weight 40: included in Phase denominator with 0%
+                // progress
+                Task zeroCheckLeaf = Task.builder().phase(phase).name("Zero Check Leaf")
+                                .weight(BigDecimal.valueOf(40.00)).position(3).active(true).build();
+                zeroCheckLeaf.setId(203L);
 
-        TraineeTaskCheckProgress cpA1 = TraineeTaskCheckProgress.builder().traineeId(traineeId).task(taskA).checkDefinition(def1).completed(true).build();
+                // Inactive task weight 100: excluded from Phase denominator completely
+                Task inactiveTask = Task.builder().phase(phase).name("Inactive").weight(BigDecimal.valueOf(100.00))
+                                .position(4).active(false).build();
+                inactiveTask.setId(204L);
 
-        when(levelRepository.findAllActiveLevelsWithHierarchyInRoadmap(1L))
-                .thenReturn(List.of(level));
+                phase.setTasks(new ArrayList<>(List.of(containerTask, leafTask, zeroCheckLeaf, inactiveTask)));
 
-        when(taskCheckAssignmentRepository.findByTaskIdInWithDefinition(anyCollection()))
-                .thenReturn(List.of(a1));
+                when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase));
+                when(checkAssignmentRepository.findBySubtaskIdInWithDefinition(anyCollection()))
+                                .thenReturn(List.of(subtaskAssign(onlySub, def1), subtaskAssign(onlySub, def2),
+                                                subtaskAssign(onlySub, def3)));
+                when(checkAssignmentRepository.findByTaskIdInWithDefinition(anyCollection()))
+                                .thenReturn(List.of(taskAssign(leafTask, def1), taskAssign(leafTask, def2),
+                                                taskAssign(leafTask, def3)));
+                when(traineeCheckProgressRepository.findByTraineeIdAndSubtaskIdInWithDefinition(eq(traineeId),
+                                anyCollection()))
+                                .thenReturn(List.of(subtaskProg(onlySub, def1, true)));
+                when(traineeCheckProgressRepository.findByTraineeIdAndTaskIdInWithDefinition(eq(traineeId),
+                                anyCollection()))
+                                .thenReturn(List.of(taskProg(leafTask, def1, true)));
 
-        when(traineeTaskCheckProgressRepository.findByTraineeIdAndTaskIdInWithDefinition(eq(traineeId), anyCollection()))
-                .thenReturn(List.of(cpA1));
+                // Phase denominator = 30 + 30 + 40 = 100 (inactiveTask excluded)
+                // Earned = 30 * 0.333333 + 30 * 0.333333 + 40 * 0 = 19.99998 -> 20.00%
+                TraineeRoadmapHierarchyResponse hierarchy = progressService.buildTraineeHierarchy(traineeId, roadmap);
+                TraineeRoadmapProgressResponse summary = progressService.calculateRoadmapProgress(traineeId, 1L);
 
-        // Calculation:
-        // Only Task A has checks (weight 20, completed 100%).
-        // Task B (30) and Task C (50) have 0 checks, so they are excluded from denominator.
-        // Step progress fraction = 20 / 20 = 1.0 (100%)
-        // Level progress fraction = 1.0 (100%)
-        // Overall roadmap = 100.00%
-        TraineeRoadmapProgressResponse response = progressService.calculateRoadmapProgress(traineeId, 1L);
+                assertEquals(new BigDecimal("20.00"), hierarchy.getPhases().get(0).getProgressPercentage());
+                assertEquals(new BigDecimal("20.00"), hierarchy.getProgressSummary().getOverallProgressPercentage());
+                assertEquals(hierarchy.getProgressSummary().getOverallProgressPercentage(),
+                                summary.getOverallProgressPercentage());
+                assertEquals(3, hierarchy.getPhases().get(0).getTasksCount());
+                assertEquals(3, summary.getTotalTasksCount());
+                assertEquals(2, summary.getInProgressTasksCount());
+        }
 
-        assertEquals(new BigDecimal("100.00"), response.getOverallProgressPercentage());
-        assertEquals(new BigDecimal("10.00"), response.getTotalCurriculumWeight());
-        assertEquals(new BigDecimal("10.00"), response.getEarnedWeightedPoints());
-        assertEquals(3, response.getTotalTasksCount());
-        assertEquals(1, response.getCompletedTasksCount());
-    }
+        @Test
+        @DisplayName("Should reject check toggle directly on a Container Task")
+        void testToggleCheckOnContainerTaskRejected() {
+                when(taskRepository.findById(10L)).thenReturn(Optional.of(containerTask));
+                when(subtaskRepository.existsByTaskId(10L)).thenReturn(true);
+
+                assertThrows(BusinessRuleException.class,
+                                () -> progressService.toggleTaskCheckProgress(traineeId, 10L, 1L, true, false));
+        }
+
+        @Test
+        @DisplayName("Should reject check toggle when CheckDefinition is not assigned to Task")
+        void testToggleUnassignedCheckRejected() {
+                Task leaf = Task.builder().phase(phase).name("Leaf").weight(BigDecimal.TEN).position(1).active(true)
+                                .build();
+                leaf.setId(55L);
+                when(taskRepository.findById(55L)).thenReturn(Optional.of(leaf));
+                when(subtaskRepository.existsByTaskId(55L)).thenReturn(false);
+                when(checkAssignmentRepository.existsByTaskIdAndCheckDefinitionId(55L, 99L)).thenReturn(false);
+
+                assertThrows(BusinessRuleException.class,
+                                () -> progressService.toggleTaskCheckProgress(traineeId, 55L, 99L, true, false));
+        }
+
+        @Test
+        @DisplayName("Should reject check toggle on locked Phase in PROGRESSIVE mode for non-admin")
+        void testToggleCheckOnLockedPhaseRejectedForMember() {
+                roadmap.setAccessMode(AccessMode.PROGRESSIVE);
+                Phase phase2 = Phase.builder().roadmap(roadmap).name("Phase 2").weight(BigDecimal.TEN).position(2)
+                                .build();
+                phase2.setId(2L);
+                Task lockedLeaf = Task.builder().phase(phase2).name("Locked Leaf").weight(BigDecimal.TEN).position(1)
+                                .active(true).build();
+                lockedLeaf.setId(77L);
+                phase2.setTasks(new ArrayList<>(List.of(lockedLeaf)));
+
+                when(taskRepository.findById(77L)).thenReturn(Optional.of(lockedLeaf));
+                when(subtaskRepository.existsByTaskId(77L)).thenReturn(false);
+                when(checkAssignmentRepository.existsByTaskIdAndCheckDefinitionId(77L, 1L)).thenReturn(true);
+                when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase, phase2));
+                when(checkAssignmentRepository.findByTaskIdInWithDefinition(anyCollection())).thenReturn(List.of());
+                when(checkAssignmentRepository.findBySubtaskIdInWithDefinition(anyCollection())).thenReturn(List.of());
+                when(traineeCheckProgressRepository.findByTraineeIdAndTaskIdInWithDefinition(eq(traineeId),
+                                anyCollection())).thenReturn(List.of());
+                when(traineeCheckProgressRepository.findByTraineeIdAndSubtaskIdInWithDefinition(eq(traineeId),
+                                anyCollection())).thenReturn(List.of());
+
+                BusinessRuleException ex = assertThrows(BusinessRuleException.class,
+                                () -> progressService.toggleTaskCheckProgress(traineeId, 77L, 1L, true, false));
+                assertEquals("This phase is locked. Complete previous phases first.", ex.getMessage());
+        }
+
+        private CheckDefinition buildCheckDef(Long id, String name) {
+                CheckDefinition def = CheckDefinition.builder().name(name).build();
+                def.setId(id);
+                return def;
+        }
+
+        private CheckAssignment subtaskAssign(Subtask subtask, CheckDefinition def) {
+                return CheckAssignment.builder().subtask(subtask).checkDefinition(def).build();
+        }
+
+        private CheckAssignment taskAssign(Task task, CheckDefinition def) {
+                return CheckAssignment.builder().task(task).checkDefinition(def).build();
+        }
+
+        private TraineeCheckProgress subtaskProg(Subtask subtask, CheckDefinition def, boolean completed) {
+                return TraineeCheckProgress.builder().traineeId(traineeId).subtask(subtask).checkDefinition(def)
+                                .completed(completed).build();
+        }
+
+        private TraineeCheckProgress taskProg(Task task, CheckDefinition def, boolean completed) {
+                return TraineeCheckProgress.builder().traineeId(traineeId).task(task).checkDefinition(def)
+                                .completed(completed).build();
+        }
 }
-

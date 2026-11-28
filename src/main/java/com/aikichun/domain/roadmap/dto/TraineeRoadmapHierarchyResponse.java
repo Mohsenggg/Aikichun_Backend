@@ -22,6 +22,6 @@ public class TraineeRoadmapHierarchyResponse {
     @Builder.Default
     private AccessMode accessMode = AccessMode.OPEN;
     @Builder.Default
-    private List<TraineeLevelResponse> levels = new ArrayList<>();
+    private List<TraineePhaseResponse> phases = new ArrayList<>();
     private TraineeRoadmapProgressResponse progressSummary;
 }

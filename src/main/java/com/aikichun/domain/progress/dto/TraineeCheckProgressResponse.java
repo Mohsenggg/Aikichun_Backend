@@ -1,7 +1,7 @@
 package com.aikichun.domain.progress.dto;
 
 import com.aikichun.domain.check.entity.CheckDefinition;
-import com.aikichun.domain.progress.entity.TraineeTaskCheckProgress;
+import com.aikichun.domain.progress.entity.TraineeCheckProgress;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -20,7 +20,7 @@ public class TraineeCheckProgressResponse {
     private boolean completed;
     private Instant completedAt;
 
-    public static TraineeCheckProgressResponse fromEntity(TraineeTaskCheckProgress entity) {
+    public static TraineeCheckProgressResponse fromEntity(TraineeCheckProgress entity) {
         if (entity == null) return null;
         CheckDefinition def = entity.getCheckDefinition();
         return TraineeCheckProgressResponse.builder()
