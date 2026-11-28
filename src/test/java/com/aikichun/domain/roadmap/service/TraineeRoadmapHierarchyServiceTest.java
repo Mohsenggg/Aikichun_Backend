@@ -207,18 +207,20 @@ class TraineeRoadmapHierarchyServiceTest {
                 TraineeTaskResponse t2 = ph1.getTasks().get(1);
                 assertEquals(new BigDecimal("25.00"), t1.getPercentageOfPhase());
                 assertEquals(new BigDecimal("75.00"), t2.getPercentageOfPhase());
-                assertTrue(t1.isContainer());
+                assertTrue(t1.isHasSubtasks());
                 assertNull(t1.getProgress());
-                assertFalse(t2.isContainer());
+                assertFalse(t2.isHasSubtasks());
                 assertNotNull(t2.getProgress());
 
-                // Container Task 1.1: (40*1.0 + 60*0.5) / (40 + 60) = 70.00% (subtaskZeroCheck
-                // excluded)
+                // Task 1.1 (3 subtasks): (40*1.0 + 60*0.5) / (40 + 60) = 70.00% (subtaskZeroCheck excluded)
                 assertEquals(new BigDecimal("70.00"), t1.getProgressPercentage());
-                // Leaf Task 1.2 (0 checks): 0.00%, included in Phase denominator
+                // Task 1.2 (0 subtasks, 0 checks): 0.00%, included in Phase denominator
                 assertEquals(new BigDecimal("0.00"), t2.getProgressPercentage());
                 // Phase 1: (25*0.70 + 75*0.0) / 100 = 17.50%
                 assertEquals(new BigDecimal("17.50"), ph1.getProgressPercentage());
+                assertEquals(2, response.getProgressSummary().getTotalTasksCount());
+                assertEquals(0, response.getProgressSummary().getCompletedTasksCount());
+                assertEquals(1, response.getProgressSummary().getInProgressTasksCount());
                 assertEquals(2, t1.getSubtasks().get(0).getChecks().size());
                 assertEquals("Knowledge", t1.getSubtasks().get(0).getChecks().get(0).getName());
         }

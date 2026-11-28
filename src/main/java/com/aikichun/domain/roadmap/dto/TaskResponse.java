@@ -29,8 +29,8 @@ public class TaskResponse {
     private int position;
     private boolean active;
 
-    @JsonProperty("isContainer")
-    private boolean isContainer;
+    @JsonProperty("hasSubtasks")
+    private boolean hasSubtasks;
 
     @Builder.Default
     private List<CheckDefinitionResponse> checks = new ArrayList<>();
@@ -41,19 +41,9 @@ public class TaskResponse {
     private Instant createdAt;
     private Instant updatedAt;
 
-    @JsonProperty("isContainer")
-    public boolean isContainer() {
-        return isContainer;
-    }
-
-    @JsonProperty("isContainer")
-    public void setContainer(boolean isContainer) {
-        this.isContainer = isContainer;
-    }
-
     public static TaskResponse fromEntity(
             Task task,
-            boolean isContainer,
+            boolean hasSubtasks,
             List<CheckDefinitionResponse> checks,
             List<SubtaskResponse> subtasks) {
         if (task == null) return null;
@@ -68,7 +58,7 @@ public class TaskResponse {
                 .weight(task.getWeight())
                 .position(task.getPosition())
                 .active(task.isActive())
-                .isContainer(isContainer)
+                .hasSubtasks(hasSubtasks)
                 .checks(checks != null ? checks : new ArrayList<>())
                 .subtasks(subtasks != null ? subtasks : new ArrayList<>())
                 .createdAt(task.getCreatedAt())

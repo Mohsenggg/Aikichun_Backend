@@ -70,7 +70,7 @@ public class TraineeProgressService {
         }
         if (subtaskRepository.existsByTaskId(taskId)) {
             throw new BusinessRuleException(
-                    "Checks cannot be toggled directly on a container Task; toggle checks on its subtasks instead.");
+                    "Checks cannot be toggled directly on a Task that has subtasks; toggle checks on its subtasks instead.");
         }
         if (!checkAssignmentRepository.existsByTaskIdAndCheckDefinitionId(taskId, checkDefinitionId)) {
             throw new BusinessRuleException("Check Definition " + checkDefinitionId + " is not assigned to Task " + taskId + ".");
@@ -183,7 +183,7 @@ public class TraineeProgressService {
                 .orElseThrow(() -> new ResourceNotFoundException("Task not found with ID: " + taskId));
 
         if (subtaskRepository.existsByTaskId(taskId)) {
-            throw new BusinessRuleException("Task " + taskId + " is a container Task; query progress on its subtasks instead.");
+            throw new BusinessRuleException("Task " + taskId + " has subtasks; query progress on its subtasks instead.");
         }
 
         List<CheckAssignment> assignments = checkAssignmentRepository.findByTaskIdWithDefinition(taskId);

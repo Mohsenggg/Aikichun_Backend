@@ -29,8 +29,8 @@ public class TraineeTaskResponse {
     private BigDecimal progressPercentage;
     private BigDecimal percentageOfPhase;
 
-    @JsonProperty("isContainer")
-    private boolean isContainer;
+    @JsonProperty("hasSubtasks")
+    private boolean hasSubtasks;
 
     @Builder.Default
     private List<CheckDefinitionResponse> checks = new ArrayList<>();
@@ -39,14 +39,4 @@ public class TraineeTaskResponse {
 
     @Builder.Default
     private List<TraineeSubtaskResponse> subtasks = new ArrayList<>();
-
-    @JsonProperty("isContainer")
-    public boolean isContainer() {
-        return isContainer;
-    }
-
-    @JsonProperty("isContainer")
-    public void setContainer(boolean isContainer) {
-        this.isContainer = isContainer;
-    }
 }

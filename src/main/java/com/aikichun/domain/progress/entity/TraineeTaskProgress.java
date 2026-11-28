@@ -2,6 +2,7 @@ package com.aikichun.domain.progress.entity;
 
 import com.aikichun.common.entity.BaseEntity;
 import com.aikichun.domain.roadmap.entity.Subtask;
+import com.aikichun.domain.roadmap.entity.Task;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -11,7 +12,6 @@ import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -24,11 +24,9 @@ import java.util.UUID;
 @Entity
 @Table(
     name = "trainee_task_progress",
-    uniqueConstraints = {
-        @UniqueConstraint(name = "uq_trainee_subtask", columnNames = {"trainee_id", "subtask_id"})
-    },
     indexes = {
         @Index(name = "idx_progress_trainee_id", columnList = "trainee_id"),
+        @Index(name = "idx_progress_task_id", columnList = "task_id"),
         @Index(name = "idx_progress_subtask_id", columnList = "subtask_id"),
         @Index(name = "idx_progress_trainee_status", columnList = "trainee_id, status")
     }
@@ -43,8 +41,12 @@ public class TraineeTaskProgress extends BaseEntity {
     @Column(name = "trainee_id", nullable = false)
     private UUID traineeId;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "subtask_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "task_id")
+    private Task task;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "subtask_id")
     private Subtask subtask;
 
     @Column(name = "knowledge", nullable = false)

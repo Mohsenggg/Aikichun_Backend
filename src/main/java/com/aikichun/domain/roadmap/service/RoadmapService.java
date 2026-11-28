@@ -118,7 +118,7 @@ public class RoadmapService {
             List<TaskResponse> taskResponses = new ArrayList<>();
             for (Task task : orderedTasks) {
                 List<Subtask> allSubtasks = task.getSubtasks() == null ? Collections.emptyList() : task.getSubtasks();
-                boolean isContainer = !allSubtasks.isEmpty();
+                boolean hasSubtasks = !allSubtasks.isEmpty();
 
                 List<SubtaskResponse> subtaskResponses = allSubtasks.stream()
                         .filter(Objects::nonNull)
@@ -128,11 +128,11 @@ public class RoadmapService {
                                 subtaskChecksMap.getOrDefault(s.getId(), Collections.emptyList())))
                         .toList();
 
-                List<CheckDefinitionResponse> taskChecks = isContainer
+                List<CheckDefinitionResponse> taskChecks = hasSubtasks
                         ? Collections.emptyList()
                         : taskChecksMap.getOrDefault(task.getId(), Collections.emptyList());
 
-                taskResponses.add(TaskResponse.fromEntity(task, isContainer, taskChecks, subtaskResponses));
+                taskResponses.add(TaskResponse.fromEntity(task, hasSubtasks, taskChecks, subtaskResponses));
             }
 
             phaseResponses.add(PhaseResponse.fromEntity(phase, taskResponses));

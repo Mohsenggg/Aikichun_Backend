@@ -97,11 +97,11 @@ public class TaskService {
         Task task = taskRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Task not found with ID: " + id));
 
-        boolean isContainer = subtaskRepository.existsByTaskId(id);
+        boolean hasSubtasks = subtaskRepository.existsByTaskId(id);
 
-        if (isContainer && request.getCheckDefinitionIds() != null && !request.getCheckDefinitionIds().isEmpty()) {
+        if (hasSubtasks && request.getCheckDefinitionIds() != null && !request.getCheckDefinitionIds().isEmpty()) {
             throw new BusinessRuleException(
-                    "Cannot assign checks to a container Task that has subtasks. Assign checks to its subtasks instead.");
+                    "Cannot assign checks directly to a Task that has subtasks. Assign checks to its subtasks instead.");
         }
 
         Phase targetPhase = task.getPhase();
@@ -132,12 +132,12 @@ public class TaskService {
 
         if (request.getName() != null) {
             String trimmedName = request.getName().trim();
-            if (!isContainer && trimmedName.isEmpty()) {
-                throw new BusinessRuleException("Task name is required for a leaf Task.");
+            if (trimmedName.isEmpty()) {
+                throw new BusinessRuleException("Task name is required.");
             }
             task.setName(trimmedName);
-        } else if (!isContainer && (task.getName() == null || task.getName().trim().isEmpty())) {
-            throw new BusinessRuleException("Task name is required for a leaf Task.");
+        } else if (task.getName() == null || task.getName().trim().isEmpty()) {
+            throw new BusinessRuleException("Task name is required.");
         }
 
         if (request.getDescription() != null) {
@@ -161,7 +161,7 @@ public class TaskService {
 
         Task updated = taskRepository.save(task);
 
-        if (!isContainer && request.getCheckDefinitionIds() != null) {
+        if (!hasSubtasks && request.getCheckDefinitionIds() != null) {
             syncTaskCheckAssignments(updated, request.getCheckDefinitionIds());
         }
 
@@ -191,7 +191,8 @@ public class TaskService {
     public void deleteTask(Long id) {
         Task task = findTaskEntity(id);
 
-        boolean hasDirectProgress = traineeCheckProgressRepository.existsByTaskId(id);
+        boolean hasDirectProgress = traineeCheckProgressRepository.existsByTaskId(id)
+                || traineeTaskProgressRepository.existsByTaskId(id);
         List<Long> subtaskIds = subtaskRepository.findAllIdsByTaskId(id);
         boolean hasSubtaskProgress = !subtaskIds.isEmpty()
                 && (traineeCheckProgressRepository.existsBySubtaskIdIn(subtaskIds)
@@ -225,9 +226,9 @@ public class TaskService {
 
     public TaskResponse toHydratedResponse(Task task) {
         List<Subtask> subtasks = subtaskRepository.findByTaskIdOrderByPositionAsc(task.getId());
-        boolean isContainer = !subtasks.isEmpty();
+        boolean hasSubtasks = !subtasks.isEmpty();
 
-        if (isContainer) {
+        if (hasSubtasks) {
             List<Long> subtaskIds = subtasks.stream().map(Subtask::getId).toList();
             Map<Long, List<CheckDefinitionResponse>> subtaskChecksMap = checkAssignmentRepository
                     .findBySubtaskIdInWithDefinition(subtaskIds).stream()

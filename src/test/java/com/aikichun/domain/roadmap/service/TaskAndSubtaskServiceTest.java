@@ -211,6 +211,45 @@ class TaskAndSubtaskServiceTest {
     }
 
     @Test
+    @DisplayName("Should reject blank Task name on update regardless of subtask count (0 or >=1 subtasks)")
+    void testUpdateTaskBlankNameRejectedRegardlessOfSubtaskCount() {
+        when(taskRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(sampleTask));
+        TaskRequest blankReq = TaskRequest.builder()
+                .phaseId(10L)
+                .name("   ")
+                .weight(BigDecimal.TEN)
+                .build();
+
+        // 0 subtasks
+        when(subtaskRepository.existsByTaskId(100L)).thenReturn(false);
+        assertThrows(BusinessRuleException.class, () -> taskService.updateTask(100L, blankReq));
+
+        // >= 1 subtasks
+        when(subtaskRepository.existsByTaskId(100L)).thenReturn(true);
+        assertThrows(BusinessRuleException.class, () -> taskService.updateTask(100L, blankReq));
+        verify(taskRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Deleting last Subtask leaves parent Task intact with hasSubtasks=false")
+    void testDeleteLastSubtaskPreservesParentTask() {
+        when(subtaskRepository.findById(1000L)).thenReturn(Optional.of(sampleSubtask));
+        when(traineeCheckProgressRepository.existsBySubtaskId(1000L)).thenReturn(false);
+        when(traineeTaskProgressRepository.existsBySubtaskId(1000L)).thenReturn(false);
+
+        subtaskService.deleteSubtask(1000L);
+        verify(subtaskRepository).delete(sampleSubtask);
+
+        when(subtaskRepository.findByTaskIdOrderByPositionAsc(100L)).thenReturn(List.of());
+        when(checkAssignmentRepository.findByTaskIdWithDefinition(100L)).thenReturn(List.of());
+        TaskResponse hydrated = taskService.toHydratedResponse(sampleTask);
+
+        assertFalse(hydrated.isHasSubtasks());
+        assertEquals("Leaf Task", hydrated.getName());
+        assertTrue(hydrated.getSubtasks().isEmpty());
+    }
+
+    @Test
     @DisplayName("Should soft-deactivate Task and Subtask without deleting")
     void testSoftDeactivateTaskAndSubtask() {
         when(taskRepository.findById(100L)).thenReturn(Optional.of(sampleTask));

@@ -1,6 +1,7 @@
 package com.aikichun.domain.roadmap.dto;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
@@ -25,7 +26,8 @@ public class TaskRequest {
     @Size(max = 50, message = "Task code must not exceed 50 characters")
     private String code;
 
-    @Size(max = 150, message = "Task name must not exceed 150 characters")
+    @NotBlank(message = "Task name is required")
+    @Size(max = 255, message = "Task name must not exceed 255 characters")
     private String name;
 
     private String description;

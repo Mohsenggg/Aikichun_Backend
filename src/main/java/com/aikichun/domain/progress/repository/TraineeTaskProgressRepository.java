@@ -18,6 +18,8 @@ public interface TraineeTaskProgressRepository extends JpaRepository<TraineeTask
 
     List<TraineeTaskProgress> findByTraineeId(UUID traineeId);
 
+    boolean existsByTaskId(Long taskId);
+
     boolean existsBySubtaskId(Long subtaskId);
 
     boolean existsBySubtaskIdIn(Collection<Long> subtaskIds);

@@ -47,7 +47,7 @@ public class Task extends BaseEntity {
     @Column(name = "code", length = 50)
     private String code;
 
-    @Column(name = "name", length = 150)
+    @Column(name = "name", nullable = false, length = 255)
     private String name;
 
     @Column(name = "description", columnDefinition = "TEXT")

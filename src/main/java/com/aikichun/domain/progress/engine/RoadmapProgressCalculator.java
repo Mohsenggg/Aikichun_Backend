@@ -61,9 +61,9 @@ public final class RoadmapProgressCalculator {
 
         BigDecimal totalRoadmapWeight = BigDecimal.ZERO;
         BigDecimal earnedRoadmapPoints = BigDecimal.ZERO;
-        int totalWorkItemsCount = 0;
-        int completedWorkItemsCount = 0;
-        int inProgressWorkItemsCount = 0;
+        int totalTasksCount = 0;
+        int completedTasksCount = 0;
+        int inProgressTasksCount = 0;
 
         List<TraineePhaseResponse> phaseResponses = new ArrayList<>();
 
@@ -78,7 +78,7 @@ public final class RoadmapProgressCalculator {
                             .sorted(Comparator.comparingInt(Task::getPosition))
                             .toList();
 
-            // All active Tasks in Phase contribute to Phase denominator (preserving existing Level->Stage weighting)
+            // All active Tasks in Phase contribute to Phase denominator
             BigDecimal totalTaskWeightInPhase = BigDecimal.ZERO;
             for (Task task : activeTasks) {
                 totalTaskWeightInPhase = totalTaskWeightInPhase.add(positiveWeightOrDefault(task.getWeight()));
@@ -88,28 +88,28 @@ public final class RoadmapProgressCalculator {
             List<TraineeTaskResponse> taskResponses = new ArrayList<>();
 
             for (Task task : activeTasks) {
+                totalTasksCount++;
                 BigDecimal taskWeight = positiveWeightOrDefault(task.getWeight());
                 BigDecimal percentageOfPhase = DynamicProgressEngine.calculatePercentage(taskWeight, totalTaskWeightInPhase);
 
                 List<Subtask> allSubtasks = task.getSubtasks() == null ? Collections.emptyList() : task.getSubtasks();
-                // Structural mode: Container iff Task owns >= 1 Subtask (active or inactive)
-                boolean isContainer = !allSubtasks.isEmpty();
+                // Check-ownership delegation: true iff Task owns >= 1 Subtask (active or inactive)
+                boolean hasSubtasks = !allSubtasks.isEmpty();
 
                 BigDecimal taskFraction;
                 BigDecimal taskProgressPercentage;
-                List<CheckDefinitionResponse> leafTaskChecks = Collections.emptyList();
-                TraineeItemProgressResponse leafTaskProgress = null;
+                List<CheckDefinitionResponse> directTaskChecks = Collections.emptyList();
+                TraineeItemProgressResponse directTaskProgress = null;
                 List<TraineeSubtaskResponse> subtaskResponses = new ArrayList<>();
 
-                if (!isContainer) {
-                    // Leaf Mode: checks directly on Task
-                    totalWorkItemsCount++;
+                if (!hasSubtasks) {
+                    // Direct checks on Task (0 subtasks)
                     List<CheckAssignment> assignments = taskAssignmentsByTaskId.getOrDefault(task.getId(), Collections.emptyList());
-                    leafTaskChecks = assignments.stream()
+                    directTaskChecks = assignments.stream()
                             .map(a -> CheckDefinitionResponse.fromEntity(a.getCheckDefinition()))
                             .toList();
 
-                    leafTaskProgress = buildItemProgress(
+                    directTaskProgress = buildItemProgress(
                             traineeId,
                             task.getId(),
                             null,
@@ -120,21 +120,21 @@ public final class RoadmapProgressCalculator {
                             task.getId()
                     );
 
-                    int totalChecks = leafTaskProgress.getTotalChecksCount();
-                    int completedChecks = leafTaskProgress.getCompletedChecksCount();
+                    int totalChecks = directTaskProgress.getTotalChecksCount();
+                    int completedChecks = directTaskProgress.getCompletedChecksCount();
 
                     taskFraction = DynamicProgressEngine.calculateChecksFraction(completedChecks, totalChecks);
-                    taskProgressPercentage = leafTaskProgress.getProgressPercentage();
+                    taskProgressPercentage = directTaskProgress.getProgressPercentage();
 
                     if (totalChecks > 0) {
                         if (completedChecks == totalChecks) {
-                            completedWorkItemsCount++;
+                            completedTasksCount++;
                         } else if (completedChecks > 0) {
-                            inProgressWorkItemsCount++;
+                            inProgressTasksCount++;
                         }
                     }
                 } else {
-                    // Container Mode: evaluate active Subtasks only (zero-check subtasks excluded from Task denominator)
+                    // Delegated checks on Subtasks (1..N subtasks; zero-check subtasks excluded from Task denominator)
                     List<Subtask> activeSubtasks = allSubtasks.stream()
                             .filter(Objects::nonNull)
                             .filter(Subtask::isActive)
@@ -143,9 +143,10 @@ public final class RoadmapProgressCalculator {
 
                     BigDecimal totalSubtaskWeightWithChecks = BigDecimal.ZERO;
                     BigDecimal earnedSubtaskPoints = BigDecimal.ZERO;
+                    boolean allCheckableSubtasksCompleted = true;
+                    boolean anySubtaskCheckCompleted = false;
 
                     for (Subtask subtask : activeSubtasks) {
-                        totalWorkItemsCount++;
                         List<CheckAssignment> assignments = subtaskAssignmentsBySubtaskId
                                 .getOrDefault(subtask.getId(), Collections.emptyList());
                         List<CheckDefinitionResponse> subtaskChecks = assignments.stream()
@@ -172,10 +173,11 @@ public final class RoadmapProgressCalculator {
                             BigDecimal subtaskFraction = DynamicProgressEngine.calculateChecksFraction(completedChecks, totalChecks);
                             earnedSubtaskPoints = earnedSubtaskPoints.add(subtaskWeight.multiply(subtaskFraction));
 
-                            if (completedChecks == totalChecks) {
-                                completedWorkItemsCount++;
-                            } else if (completedChecks > 0) {
-                                inProgressWorkItemsCount++;
+                            if (completedChecks > 0) {
+                                anySubtaskCheckCompleted = true;
+                            }
+                            if (completedChecks < totalChecks) {
+                                allCheckableSubtasksCompleted = false;
                             }
                         }
 
@@ -197,6 +199,14 @@ public final class RoadmapProgressCalculator {
 
                     taskFraction = DynamicProgressEngine.calculateFraction(earnedSubtaskPoints, totalSubtaskWeightWithChecks);
                     taskProgressPercentage = DynamicProgressEngine.fractionToPercentage(taskFraction);
+
+                    if (totalSubtaskWeightWithChecks.compareTo(BigDecimal.ZERO) > 0) {
+                        if (allCheckableSubtasksCompleted) {
+                            completedTasksCount++;
+                        } else if (anySubtaskCheckCompleted) {
+                            inProgressTasksCount++;
+                        }
+                    }
                 }
 
                 earnedTaskPointsInPhase = earnedTaskPointsInPhase.add(taskWeight.multiply(taskFraction));
@@ -213,9 +223,9 @@ public final class RoadmapProgressCalculator {
                         .position(task.getPosition())
                         .progressPercentage(taskProgressPercentage)
                         .percentageOfPhase(percentageOfPhase)
-                        .isContainer(isContainer)
-                        .checks(leafTaskChecks)
-                        .progress(leafTaskProgress)
+                        .hasSubtasks(hasSubtasks)
+                        .checks(directTaskChecks)
+                        .progress(directTaskProgress)
                         .subtasks(subtaskResponses)
                         .build());
             }
@@ -249,9 +259,9 @@ public final class RoadmapProgressCalculator {
                 .overallProgressPercentage(overallPercentage)
                 .totalCurriculumWeight(totalRoadmapWeight.setScale(DynamicProgressEngine.DISPLAY_SCALE, RoundingMode.HALF_UP))
                 .earnedWeightedPoints(earnedRoadmapPoints.setScale(DynamicProgressEngine.DISPLAY_SCALE, RoundingMode.HALF_UP))
-                .totalTasksCount(totalWorkItemsCount)
-                .completedTasksCount(completedWorkItemsCount)
-                .inProgressTasksCount(inProgressWorkItemsCount)
+                .totalTasksCount(totalTasksCount)
+                .completedTasksCount(completedTasksCount)
+                .inProgressTasksCount(inProgressTasksCount)
                 .build();
 
         return TraineeRoadmapHierarchyResponse.builder()

@@ -56,14 +56,21 @@ public class TraineeItemProgressResponse {
         );
 
         Long subtaskId = progress.getSubtask() != null ? progress.getSubtask().getId() : null;
-        Long parentTaskId = (progress.getSubtask() != null && progress.getSubtask().getTask() != null)
-                ? progress.getSubtask().getTask().getId()
-                : null;
-        Long phaseId = (progress.getSubtask() != null
-                && progress.getSubtask().getTask() != null
-                && progress.getSubtask().getTask().getPhase() != null)
-                ? progress.getSubtask().getTask().getPhase().getId()
-                : null;
+        Long parentTaskId = progress.getTask() != null
+                ? progress.getTask().getId()
+                : (progress.getSubtask() != null && progress.getSubtask().getTask() != null
+                        ? progress.getSubtask().getTask().getId()
+                        : null);
+        Long phaseId = progress.getTask() != null && progress.getTask().getPhase() != null
+                ? progress.getTask().getPhase().getId()
+                : (progress.getSubtask() != null
+                        && progress.getSubtask().getTask() != null
+                        && progress.getSubtask().getTask().getPhase() != null
+                        ? progress.getSubtask().getTask().getPhase().getId()
+                        : null);
+        String title = progress.getSubtask() != null
+                ? progress.getSubtask().getTitle()
+                : (progress.getTask() != null ? progress.getTask().getName() : null);
 
         return TraineeItemProgressResponse.builder()
                 .id(progress.getId())
@@ -71,7 +78,7 @@ public class TraineeItemProgressResponse {
                 .taskId(parentTaskId)
                 .subtaskId(subtaskId)
                 .phaseId(phaseId)
-                .itemTitle(progress.getSubtask() != null ? progress.getSubtask().getTitle() : null)
+                .itemTitle(title)
                 .knowledge(progress.isKnowledge())
                 .practice(progress.isPractice())
                 .pressure(progress.isPressure())

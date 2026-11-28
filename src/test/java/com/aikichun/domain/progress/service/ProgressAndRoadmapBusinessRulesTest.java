@@ -141,8 +141,8 @@ class ProgressAndRoadmapBusinessRulesTest {
                 assertEquals(new BigDecimal("35.00"), response.getOverallProgressPercentage());
                 assertEquals(new BigDecimal("10.00"), response.getTotalCurriculumWeight());
                 assertEquals(new BigDecimal("3.50"), response.getEarnedWeightedPoints());
-                assertEquals(3, response.getTotalTasksCount());
-                assertEquals(1, response.getCompletedTasksCount());
+                assertEquals(1, response.getTotalTasksCount());
+                assertEquals(0, response.getCompletedTasksCount());
                 assertEquals(1, response.getInProgressTasksCount());
         }
 
@@ -170,12 +170,13 @@ class ProgressAndRoadmapBusinessRulesTest {
                 assertEquals(new BigDecimal("41.67"), response.getOverallProgressPercentage());
                 assertEquals(new BigDecimal("10.00"), response.getTotalCurriculumWeight());
                 assertEquals(new BigDecimal("4.17"), response.getEarnedWeightedPoints());
-                assertEquals(4, response.getTotalTasksCount());
-                assertEquals(2, response.getCompletedTasksCount());
+                assertEquals(1, response.getTotalTasksCount());
+                assertEquals(0, response.getCompletedTasksCount());
+                assertEquals(1, response.getInProgressTasksCount());
         }
 
         @Test
-        @DisplayName("Subtasks with zero assigned checks are excluded from Container Task denominator")
+        @DisplayName("Subtasks with zero assigned checks are excluded from Task denominator and Task completes when checkable subtasks reach 100%")
         void testZeroCheckSubtaskExclusionFromDenominator() {
                 CheckDefinition def1 = buildCheckDef(1L, "Check 1");
 
@@ -191,8 +192,36 @@ class ProgressAndRoadmapBusinessRulesTest {
                 assertEquals(new BigDecimal("100.00"), response.getOverallProgressPercentage());
                 assertEquals(new BigDecimal("10.00"), response.getTotalCurriculumWeight());
                 assertEquals(new BigDecimal("10.00"), response.getEarnedWeightedPoints());
-                assertEquals(3, response.getTotalTasksCount());
+                assertEquals(1, response.getTotalTasksCount());
                 assertEquals(1, response.getCompletedTasksCount());
+                assertEquals(0, response.getInProgressTasksCount());
+        }
+
+        @Test
+        @DisplayName("Task with exactly 1 Subtask remains a Task with hasSubtasks=true and counts as 1 Task")
+        void testSingleSubtaskTaskClassificationAndCounts() {
+                CheckDefinition def1 = buildCheckDef(1L, "Form");
+                CheckDefinition def2 = buildCheckDef(2L, "Balance");
+
+                containerTask.setSubtasks(new ArrayList<>(List.of(subA)));
+
+                when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase));
+                when(checkAssignmentRepository.findBySubtaskIdInWithDefinition(anyCollection()))
+                                .thenReturn(List.of(subtaskAssign(subA, def1), subtaskAssign(subA, def2)));
+                when(traineeCheckProgressRepository.findByTraineeIdAndSubtaskIdInWithDefinition(eq(traineeId),
+                                anyCollection()))
+                                .thenReturn(List.of(subtaskProg(subA, def1, true)));
+
+                TraineeRoadmapHierarchyResponse hierarchy = progressService.buildTraineeHierarchy(traineeId, roadmap);
+                var taskResp = hierarchy.getPhases().get(0).getTasks().get(0);
+
+                assertEquals(true, taskResp.isHasSubtasks());
+                assertEquals(1, taskResp.getSubtasks().size());
+                assertEquals(new BigDecimal("50.00"), taskResp.getProgressPercentage());
+                assertEquals(1, hierarchy.getPhases().get(0).getTasksCount());
+                assertEquals(1, hierarchy.getProgressSummary().getTotalTasksCount());
+                assertEquals(0, hierarchy.getProgressSummary().getCompletedTasksCount());
+                assertEquals(1, hierarchy.getProgressSummary().getInProgressTasksCount());
         }
 
         @Test
