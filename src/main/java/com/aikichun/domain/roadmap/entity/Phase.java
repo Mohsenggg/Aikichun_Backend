@@ -25,7 +25,7 @@ import java.util.List;
 @Table(
     name = "phases",
     indexes = {
-        @Index(name = "idx_phases_roadmap_id", columnList = "roadmap_id")
+        @Index(name = "idx_phases_level_id", columnList = "level_id")
     }
 )
 @Getter
@@ -36,8 +36,8 @@ import java.util.List;
 public class Phase extends BaseEntity {
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "roadmap_id", nullable = false)
-    private Roadmap roadmap;
+    @JoinColumn(name = "level_id", nullable = false)
+    private Level level;
 
     @Column(name = "name", nullable = false, length = 150)
     private String name;

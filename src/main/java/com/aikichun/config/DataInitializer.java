@@ -5,11 +5,13 @@ import com.aikichun.domain.check.entity.CheckDefinition;
 import com.aikichun.domain.check.repository.CheckAssignmentRepository;
 import com.aikichun.domain.check.repository.CheckDefinitionRepository;
 import com.aikichun.domain.roadmap.entity.AccessMode;
+import com.aikichun.domain.roadmap.entity.Level;
 import com.aikichun.domain.roadmap.entity.Phase;
 import com.aikichun.domain.roadmap.entity.PriorityTask;
 import com.aikichun.domain.roadmap.entity.Roadmap;
 import com.aikichun.domain.roadmap.entity.Subtask;
 import com.aikichun.domain.roadmap.entity.Task;
+import com.aikichun.domain.roadmap.repository.LevelRepository;
 import com.aikichun.domain.roadmap.repository.PhaseRepository;
 import com.aikichun.domain.roadmap.repository.PriorityTaskRepository;
 import com.aikichun.domain.roadmap.repository.RoadmapRepository;
@@ -41,6 +43,7 @@ public class DataInitializer implements ApplicationRunner {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final RoadmapRepository roadmapRepository;
+    private final LevelRepository levelRepository;
     private final PhaseRepository phaseRepository;
     private final PriorityTaskRepository priorityTaskRepository;
     private final TaskRepository taskRepository;
@@ -156,9 +159,19 @@ public class DataInitializer implements ApplicationRunner {
                 .build();
         roadmap = roadmapRepository.save(roadmap);
 
-        // 3. Phase 1
-        Phase phase1 = Phase.builder()
+        // 3. Level 1
+        Level level1 = Level.builder()
                 .roadmap(roadmap)
+                .name("Level 1")
+                .description("Foundational curriculum level")
+                .position(1)
+                .weight(BigDecimal.valueOf(10.00))
+                .build();
+        level1 = levelRepository.save(level1);
+
+        // 4. Phase 1
+        Phase phase1 = Phase.builder()
+                .level(level1)
                 .name("Phase 1 — 6th Kyu (White Belt)")
                 .description("Foundational stances, balance, and basic joint controls")
                 .position(1)

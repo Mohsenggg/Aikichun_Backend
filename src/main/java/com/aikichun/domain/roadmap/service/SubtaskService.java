@@ -206,10 +206,14 @@ public class SubtaskService {
         Task targetTask = taskRepository.findByIdForUpdate(targetTaskId)
                 .orElseThrow(() -> new ResourceNotFoundException("Target Task not found with ID: " + targetTaskId));
 
-        Long sourceRoadmapId = sourceTask.getPhase() != null && sourceTask.getPhase().getRoadmap() != null
-                ? sourceTask.getPhase().getRoadmap().getId() : null;
-        Long targetRoadmapId = targetTask.getPhase() != null && targetTask.getPhase().getRoadmap() != null
-                ? targetTask.getPhase().getRoadmap().getId() : null;
+        Long sourceRoadmapId = (sourceTask.getPhase() != null
+                && sourceTask.getPhase().getLevel() != null
+                && sourceTask.getPhase().getLevel().getRoadmap() != null)
+                ? sourceTask.getPhase().getLevel().getRoadmap().getId() : null;
+        Long targetRoadmapId = (targetTask.getPhase() != null
+                && targetTask.getPhase().getLevel() != null
+                && targetTask.getPhase().getLevel().getRoadmap() != null)
+                ? targetTask.getPhase().getLevel().getRoadmap().getId() : null;
 
         if (sourceRoadmapId != null && targetRoadmapId != null && !Objects.equals(sourceRoadmapId, targetRoadmapId)) {
             throw new BusinessRuleException("Cannot move a subtask across different roadmaps.");

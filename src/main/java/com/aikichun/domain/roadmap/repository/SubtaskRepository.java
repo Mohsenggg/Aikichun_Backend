@@ -30,6 +30,9 @@ public interface SubtaskRepository extends JpaRepository<Subtask, Long> {
     @Query("SELECT s.id FROM Subtask s WHERE s.task.phase.id = :phaseId")
     List<Long> findAllIdsByPhaseId(@Param("phaseId") Long phaseId);
 
+    @Query("SELECT s.id FROM Subtask s WHERE s.task.phase.level.id = :levelId")
+    List<Long> findAllIdsByLevelId(@Param("levelId") Long levelId);
+
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("UPDATE Subtask s SET s.isMain = false WHERE s.task.id = :taskId")
     void resetMainSubtaskInTask(@Param("taskId") Long taskId);

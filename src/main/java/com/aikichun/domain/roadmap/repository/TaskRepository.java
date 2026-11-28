@@ -28,8 +28,11 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
     @Query("SELECT t.id FROM Task t WHERE t.phase.id = :phaseId")
     List<Long> findAllIdsByPhaseId(@Param("phaseId") Long phaseId);
 
+    @Query("SELECT t.id FROM Task t WHERE t.phase.level.id = :levelId")
+    List<Long> findAllIdsByLevelId(@Param("levelId") Long levelId);
+
     @Query("SELECT COUNT(t) > 0 FROM Task t " +
-           "WHERE t.phase.roadmap.id = :roadmapId " +
+           "WHERE t.phase.level.roadmap.id = :roadmapId " +
            "AND LOWER(t.code) = LOWER(:code) " +
            "AND (:excludeTaskId IS NULL OR t.id != :excludeTaskId)")
     boolean existsByRoadmapIdAndCodeIgnoreCase(@Param("roadmapId") Long roadmapId,
@@ -37,13 +40,19 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
                                                @Param("excludeTaskId") Long excludeTaskId);
 
     /**
-     * Second query of the two-query JOIN FETCH pattern (avoids MultipleBagFetchException).
+     * Third query of the three-query JOIN FETCH pattern (avoids MultipleBagFetchException).
      * Never filter s.active in WHERE here, as doing so turns LEFT JOIN into INNER JOIN and drops Leaf Tasks.
      */
     @Query("SELECT DISTINCT t FROM Task t " +
            "JOIN FETCH t.phase p " +
-           "JOIN FETCH p.roadmap r " +
+           "JOIN FETCH p.level l " +
            "LEFT JOIN FETCH t.subtasks s " +
-           "WHERE r.id = :roadmapId")
+           "WHERE l.roadmap.id = :roadmapId")
     List<Task> findAllTasksWithSubtasksInRoadmap(@Param("roadmapId") Long roadmapId);
+
+    @Query("SELECT DISTINCT t FROM Task t " +
+           "JOIN FETCH t.phase p " +
+           "LEFT JOIN FETCH t.subtasks s " +
+           "WHERE p.level.id = :levelId")
+    List<Task> findAllTasksWithSubtasksInLevel(@Param("levelId") Long levelId);
 }

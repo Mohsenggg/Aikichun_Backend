@@ -9,6 +9,8 @@ import com.aikichun.domain.check.service.CheckDefinitionService;
 import com.aikichun.domain.progress.dto.TraineeItemProgressResponse;
 import com.aikichun.domain.progress.repository.TraineeCheckProgressRepository;
 import com.aikichun.domain.progress.service.TraineeProgressService;
+import com.aikichun.domain.roadmap.dto.LevelRequest;
+import com.aikichun.domain.roadmap.dto.LevelResponse;
 import com.aikichun.domain.roadmap.dto.PhaseRequest;
 import com.aikichun.domain.roadmap.dto.PhaseResponse;
 import com.aikichun.domain.roadmap.dto.RoadmapHierarchyResponse;
@@ -16,6 +18,7 @@ import com.aikichun.domain.roadmap.dto.SubtaskCreateRequest;
 import com.aikichun.domain.roadmap.dto.SubtaskResponse;
 import com.aikichun.domain.roadmap.dto.TaskRequest;
 import com.aikichun.domain.roadmap.dto.TaskResponse;
+import com.aikichun.domain.roadmap.dto.TraineeLevelResponse;
 import com.aikichun.domain.roadmap.dto.TraineePhaseResponse;
 import com.aikichun.domain.roadmap.dto.TraineeRoadmapHierarchyResponse;
 import com.aikichun.domain.roadmap.dto.TraineeTaskResponse;
@@ -40,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Full-stack database integration tests running against PostgreSQL + Flyway V6 + Hibernate ddl-auto=validate.
+ * Full-stack database integration tests running against PostgreSQL + Flyway V8 + Hibernate ddl-auto=validate.
  * Each test rolls back cleanly via @Transactional so local dev data remains untouched.
  */
 @SpringBootTest
@@ -48,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class Step1DatabaseIntegrationTest {
 
     @Autowired private RoadmapService roadmapService;
+    @Autowired private LevelService levelService;
     @Autowired private PhaseService phaseService;
     @Autowired private TaskService taskService;
     @Autowired private SubtaskService subtaskService;
@@ -59,17 +63,22 @@ class Step1DatabaseIntegrationTest {
     @PersistenceContext private EntityManager entityManager;
 
     @Test
-    @DisplayName("Migrated DB hierarchy (V7) loads cleanly with non-blank Task names, true Task counts, and summary parity")
+    @DisplayName("Migrated DB hierarchy (V8) loads cleanly with Level 1, 4 Phases, non-blank Task names, true Task counts, and summary parity")
     void testMigratedDatabaseReadAndSummaryParity() {
         RoadmapHierarchyResponse coachTree = roadmapService.getCoachRoadmapHierarchy(true);
         assertNotNull(coachTree);
-        assertFalse(coachTree.getPhases().isEmpty());
+        assertFalse(coachTree.getLevels().isEmpty());
 
-        // V7 invariant: every direct child of every Phase is a named Task
-        for (PhaseResponse ph : coachTree.getPhases()) {
-            for (TaskResponse task : ph.getTasks()) {
-                assertNotNull(task.getName(), "Task " + task.getId() + " name must not be null");
-                assertFalse(task.getName().trim().isEmpty(), "Task " + task.getId() + " name must not be blank");
+        LevelResponse defaultLevel = coachTree.getLevels().get(0);
+        assertEquals("Level 1", defaultLevel.getName());
+        assertEquals(4, defaultLevel.getPhases().size());
+
+        for (LevelResponse lvl : coachTree.getLevels()) {
+            for (PhaseResponse ph : lvl.getPhases()) {
+                for (TaskResponse task : ph.getTasks()) {
+                    assertNotNull(task.getName(), "Task " + task.getId() + " name must not be null");
+                    assertFalse(task.getName().trim().isEmpty(), "Task " + task.getId() + " name must not be blank");
+                }
             }
         }
 
@@ -77,7 +86,8 @@ class Step1DatabaseIntegrationTest {
         TraineeRoadmapHierarchyResponse traineeTree = roadmapService.getTraineeRoadmapHierarchy(user.getId());
         var directSummary = traineeProgressService.calculateRoadmapProgress(user.getId(), coachTree.getId());
 
-        int sumOfPhaseTasksCount = traineeTree.getPhases().stream()
+        int sumOfPhaseTasksCount = traineeTree.getLevels().stream()
+                .flatMap(l -> l.getPhases().stream())
                 .mapToInt(TraineePhaseResponse::getTasksCount)
                 .sum();
 
@@ -95,13 +105,19 @@ class Step1DatabaseIntegrationTest {
     void testLeafAndContainerWorkflowsAgainstRealDatabase() {
         UUID traineeId = userRepository.findAll().stream().findFirst().orElseThrow().getId();
 
-        // 1. Create check definitions & a fresh test Phase
+        // 1. Create check definitions, a fresh Level, and a fresh test Phase
         CheckDefinitionResponse chk1 = checkDefinitionService.createCheckDefinition(
                 CheckDefinitionRequest.builder().name("Step1-IT-Check-1-" + UUID.randomUUID()).build());
         CheckDefinitionResponse chk2 = checkDefinitionService.createCheckDefinition(
                 CheckDefinitionRequest.builder().name("Step1-IT-Check-2-" + UUID.randomUUID()).build());
 
+        LevelResponse level = levelService.createLevel(LevelRequest.builder()
+                .name("Step 2 IT Level")
+                .weight(BigDecimal.valueOf(50.00))
+                .build());
+
         PhaseResponse phase = phaseService.createPhase(PhaseRequest.builder()
+                .levelId(level.getId())
                 .name("Step 1 IT Phase")
                 .weight(BigDecimal.valueOf(20.00))
                 .build());
@@ -124,9 +140,10 @@ class Step1DatabaseIntegrationTest {
                 traineeId, directTask.getId(), chk1.getId(), true, false);
         assertEquals(new BigDecimal("50.00"), directProg.getProgressPercentage());
 
-        // Guard: cannot delete Task or its Phase once trainee progress exists
+        // Guard: cannot delete Task, Phase, or Level once trainee progress exists
         assertThrows(ConflictException.class, () -> taskService.deleteTask(directTask.getId()));
         assertThrows(ConflictException.class, () -> phaseService.deletePhase(phase.getId()));
+        assertThrows(ConflictException.class, () -> levelService.deleteLevel(level.getId()));
 
         // 3. Create a second 0-subtask Task (weight 40) with checks + completed progress, then convert via createSubtask
         TaskResponse convertibleTask = taskService.createTask(TaskRequest.builder()
@@ -139,22 +156,19 @@ class Step1DatabaseIntegrationTest {
                 .checkDefinitionIds(List.of(chk1.getId(), chk2.getId()))
                 .build());
 
-        // Record completed=true on chk1 and completed=false on chk2 before conversion
         traineeProgressService.toggleTaskCheckProgress(traineeId, convertibleTask.getId(), chk1.getId(), true, false);
         traineeProgressService.toggleTaskCheckProgress(traineeId, convertibleTask.getId(), chk2.getId(), false, false);
 
-        // Add first Subtask -> triggers conversion: original Task becomes Main Subtask #1, new Subtask becomes #2
         SubtaskResponse newSub = subtaskService.createSubtask(convertibleTask.getId(), SubtaskCreateRequest.builder()
                 .code("IT-CONV-B")
                 .title("Ikkyo Ura Variation")
                 .weight(BigDecimal.valueOf(40.00))
-                .isMain(true) // Must be ignored during initial conversion so original Task is Main
+                .isMain(true)
                 .checkDefinitionIds(List.of(chk2.getId()))
                 .build());
         assertFalse(newSub.isMain());
         assertEquals(2, newSub.getPosition());
 
-        // Verify hydrated Task immediately has 2 Subtasks (Main #1 + New #2) and zero direct checks/progress
         TaskResponse converted = taskService.getTask(convertibleTask.getId());
         assertTrue(converted.isHasSubtasks());
         assertTrue(converted.getChecks().isEmpty());
@@ -173,7 +187,6 @@ class Step1DatabaseIntegrationTest {
         assertFalse(checkAssignmentRepository.existsByTaskId(convertibleTask.getId()));
         assertFalse(traineeCheckProgressRepository.existsByTaskId(convertibleTask.getId()));
 
-        // Add a 3rd Subtask (0 checks) -> adds normally without reconversion
         SubtaskResponse thirdSub = subtaskService.createSubtask(convertibleTask.getId(), SubtaskCreateRequest.builder()
                 .title("Ikkyo Zero-Check Note")
                 .weight(BigDecimal.valueOf(20.00))
@@ -181,14 +194,12 @@ class Step1DatabaseIntegrationTest {
         assertEquals(3, thirdSub.getPosition());
         assertFalse(thirdSub.isMain());
 
-        // Guard: cannot update Task to blank name even when it has subtasks
         assertThrows(BusinessRuleException.class, () -> taskService.updateTask(convertibleTask.getId(), TaskRequest.builder()
                 .phaseId(phase.getId())
                 .name("   ")
                 .weight(BigDecimal.valueOf(40.00))
                 .build()));
 
-        // Guard: cannot assign checks directly to Task that has subtasks
         assertThrows(BusinessRuleException.class, () -> taskService.updateTask(convertibleTask.getId(), TaskRequest.builder()
                 .phaseId(phase.getId())
                 .name("Ikkyo Fundamental")
@@ -196,11 +207,9 @@ class Step1DatabaseIntegrationTest {
                 .checkDefinitionIds(List.of(chk2.getId()))
                 .build()));
 
-        // Guard: cannot toggle check directly on Task that has subtasks
         assertThrows(BusinessRuleException.class, () -> traineeProgressService.toggleTaskCheckProgress(
                 traineeId, convertibleTask.getId(), chk1.getId(), true, false));
 
-        // Complete chk2 on preservedMain (now 2/2 = 100%) and chk2 on newSub (now 1/1 = 100%); thirdSub has 0 checks (excluded)
         TraineeItemProgressResponse mainProg = traineeProgressService.toggleSubtaskCheckProgress(
                 traineeId, preservedMain.getId(), chk2.getId(), true, false);
         assertEquals(2, mainProg.getCompletedChecksCount());
@@ -210,10 +219,8 @@ class Step1DatabaseIntegrationTest {
                 traineeId, newSub.getId(), chk2.getId(), true, false);
         assertEquals(new BigDecimal("100.00"), newSubProg.getProgressPercentage());
 
-        // Guard: cannot delete preservedMain now that it holds trainee progress
         assertThrows(ConflictException.class, () -> subtaskService.deleteSubtask(preservedMain.getId()));
 
-        // 4. Create a 3rd Task (weight 20), convert it (2 subtasks), delete 1 subtask -> 1-subtask Task remains hasSubtasks=true
         TaskResponse singleSubTask = taskService.createTask(TaskRequest.builder()
                 .phaseId(phase.getId())
                 .name("Single-Subtask Kote Gaeshi")
@@ -228,21 +235,23 @@ class Step1DatabaseIntegrationTest {
         assertEquals(2, afterConvert.getSubtasks().size());
         SubtaskResponse autoMainSub = afterConvert.getSubtasks().get(0);
         assertTrue(autoMainSub.isMain());
-        // Delete the extra subtask so exactly 1 subtask remains
         subtaskService.deleteSubtask(addedSub.getId());
 
-        // Flush & clear L1 cache to simulate fresh HTTP transaction before reading Trainee hierarchy
         entityManager.flush();
         entityManager.clear();
 
-        // Verify Phase weighted rollup: (40 * 0.50 + 40 * 1.00 + 20 * 0.00) / (40 + 40 + 20) = 60.00%
         TraineeRoadmapHierarchyResponse hierarchy = roadmapService.getTraineeRoadmapHierarchy(traineeId);
-        TraineePhaseResponse itPhase = hierarchy.getPhases().stream()
+        TraineeLevelResponse itLevel = hierarchy.getLevels().stream()
+                .filter(l -> l.getId().equals(level.getId()))
+                .findFirst()
+                .orElseThrow();
+        TraineePhaseResponse itPhase = itLevel.getPhases().stream()
                 .filter(p -> p.getId().equals(phase.getId()))
                 .findFirst()
                 .orElseThrow();
 
         assertEquals(new BigDecimal("60.00"), itPhase.getProgressPercentage());
+        assertEquals(new BigDecimal("60.00"), itLevel.getProgressPercentage());
         assertEquals(3, itPhase.getTasksCount());
 
         TraineeTaskResponse tDirect = itPhase.getTasks().stream().filter(t -> t.getId().equals(directTask.getId())).findFirst().orElseThrow();
@@ -259,7 +268,6 @@ class Step1DatabaseIntegrationTest {
         assertEquals(1, tSingle.getSubtasks().size());
         assertEquals("Single-Subtask Kote Gaeshi", tSingle.getName());
 
-        // 5. Delete the last remaining subtask of singleSubTask (no progress) -> Task survives with hasSubtasks=false & accepts direct checks
         subtaskService.deleteSubtask(autoMainSub.getId());
         TaskResponse revertedToDirect = taskService.updateTask(singleSubTask.getId(), TaskRequest.builder()
                 .phaseId(phase.getId())

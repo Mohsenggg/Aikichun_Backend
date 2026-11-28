@@ -8,15 +8,22 @@ import com.aikichun.domain.check.repository.CheckDefinitionRepository;
 import com.aikichun.domain.check.service.CheckDefinitionService;
 import com.aikichun.domain.progress.repository.TraineeCheckProgressRepository;
 import com.aikichun.domain.progress.repository.TraineeTaskProgressRepository;
+import com.aikichun.domain.roadmap.dto.LevelReorderRequest;
+import com.aikichun.domain.roadmap.dto.LevelRequest;
+import com.aikichun.domain.roadmap.dto.LevelResponse;
+import com.aikichun.domain.roadmap.dto.PhaseRequest;
+import com.aikichun.domain.roadmap.dto.PhaseResponse;
 import com.aikichun.domain.roadmap.dto.SubtaskCreateRequest;
 import com.aikichun.domain.roadmap.dto.SubtaskMoveRequest;
 import com.aikichun.domain.roadmap.dto.SubtaskResponse;
 import com.aikichun.domain.roadmap.dto.TaskRequest;
 import com.aikichun.domain.roadmap.dto.TaskResponse;
+import com.aikichun.domain.roadmap.entity.Level;
 import com.aikichun.domain.roadmap.entity.Phase;
 import com.aikichun.domain.roadmap.entity.Roadmap;
 import com.aikichun.domain.roadmap.entity.Subtask;
 import com.aikichun.domain.roadmap.entity.Task;
+import com.aikichun.domain.roadmap.repository.LevelRepository;
 import com.aikichun.domain.roadmap.repository.PhaseRepository;
 import com.aikichun.domain.roadmap.repository.RoadmapRepository;
 import com.aikichun.domain.roadmap.repository.SubtaskRepository;
@@ -46,6 +53,7 @@ import static org.mockito.Mockito.when;
 class TaskAndSubtaskServiceTest {
 
     @Mock private RoadmapRepository roadmapRepository;
+    @Mock private LevelRepository levelRepository;
     @Mock private PhaseRepository phaseRepository;
     @Mock private TaskRepository taskRepository;
     @Mock private SubtaskRepository subtaskRepository;
@@ -55,20 +63,25 @@ class TaskAndSubtaskServiceTest {
     @Mock private TraineeCheckProgressRepository traineeCheckProgressRepository;
     @Mock private TraineeTaskProgressRepository traineeTaskProgressRepository;
 
+    private LevelService levelService;
     private PhaseService phaseService;
     private TaskService taskService;
     private SubtaskService subtaskService;
     private CheckDefinitionService checkDefinitionService;
 
     private Roadmap roadmap;
+    private Level level;
     private Phase phase;
     private Task sampleTask;
     private Subtask sampleSubtask;
 
     @BeforeEach
     void setUp() {
+        levelService = new LevelService(
+                levelRepository, roadmapRepository, phaseRepository, taskRepository, subtaskRepository,
+                traineeCheckProgressRepository, traineeTaskProgressRepository);
         phaseService = new PhaseService(
-                phaseRepository, roadmapRepository, taskRepository, subtaskRepository,
+                phaseRepository, levelService, taskRepository, subtaskRepository,
                 traineeCheckProgressRepository, traineeTaskProgressRepository);
         taskService = new TaskService(
                 taskRepository, subtaskRepository, phaseService, priorityTaskService,
@@ -83,7 +96,10 @@ class TaskAndSubtaskServiceTest {
         roadmap = Roadmap.builder().name("Roadmap").isActive(true).build();
         roadmap.setId(1L);
 
-        phase = Phase.builder().roadmap(roadmap).name("Phase 1").position(1).weight(BigDecimal.TEN).build();
+        level = Level.builder().roadmap(roadmap).name("Level 1").position(1).weight(BigDecimal.TEN).build();
+        level.setId(5L);
+
+        phase = Phase.builder().level(level).name("Phase 1").position(1).weight(BigDecimal.TEN).build();
         phase.setId(10L);
 
         sampleTask = Task.builder()
@@ -136,7 +152,6 @@ class TaskAndSubtaskServiceTest {
         });
         when(checkAssignmentRepository.findBySubtaskIdWithDefinition(2000L)).thenReturn(List.of());
 
-        // Even if caller requests isMain=true, the preserved original Task MUST be Main Subtask #1
         SubtaskCreateRequest req = SubtaskCreateRequest.builder()
                 .code("S-02")
                 .title("New Variation")
@@ -229,7 +244,7 @@ class TaskAndSubtaskServiceTest {
     }
 
     @Test
-    @DisplayName("Should reject physical DELETE on Subtask, Task, Phase, and CheckDefinition when trainee progress exists")
+    @DisplayName("Should reject physical DELETE on Subtask, Task, Phase, Level, and CheckDefinition when trainee progress exists")
     void testDeleteGuardsAcrossAllLayers() {
         // Subtask guard
         when(subtaskRepository.findById(1000L)).thenReturn(Optional.of(sampleSubtask));
@@ -237,7 +252,7 @@ class TaskAndSubtaskServiceTest {
         assertThrows(ConflictException.class, () -> subtaskService.deleteSubtask(1000L));
         verify(subtaskRepository, never()).delete(any());
 
-        // Task guard (child subtask progress)
+        // Task guard
         when(taskRepository.findById(100L)).thenReturn(Optional.of(sampleTask));
         when(traineeCheckProgressRepository.existsByTaskId(100L)).thenReturn(false);
         when(subtaskRepository.findAllIdsByTaskId(100L)).thenReturn(List.of(1000L));
@@ -245,7 +260,7 @@ class TaskAndSubtaskServiceTest {
         assertThrows(ConflictException.class, () -> taskService.deleteTask(100L));
         verify(taskRepository, never()).delete(any());
 
-        // Phase guard (descendant progress)
+        // Phase guard
         when(phaseRepository.findById(10L)).thenReturn(Optional.of(phase));
         when(taskRepository.findAllIdsByPhaseId(10L)).thenReturn(List.of(100L));
         when(subtaskRepository.findAllIdsByPhaseId(10L)).thenReturn(List.of(1000L));
@@ -253,7 +268,17 @@ class TaskAndSubtaskServiceTest {
         assertThrows(ConflictException.class, () -> phaseService.deletePhase(10L));
         verify(phaseRepository, never()).delete(any());
 
-        // CheckDefinition guard (historical progress even when unassigned)
+        // Level guard (subtask progress)
+        when(levelRepository.findById(5L)).thenReturn(Optional.of(level));
+        when(taskRepository.findAllIdsByLevelId(5L)).thenReturn(List.of(100L));
+        when(subtaskRepository.findAllIdsByLevelId(5L)).thenReturn(List.of(1000L));
+        when(traineeCheckProgressRepository.existsByTaskIdIn(List.of(100L))).thenReturn(false);
+        when(traineeTaskProgressRepository.existsByTaskIdIn(List.of(100L))).thenReturn(false);
+        when(traineeCheckProgressRepository.existsBySubtaskIdIn(List.of(1000L))).thenReturn(true);
+        assertThrows(ConflictException.class, () -> levelService.deleteLevel(5L));
+        verify(levelRepository, never()).delete(any());
+
+        // CheckDefinition guard
         CheckDefinition def = CheckDefinition.builder().name("Posture").build();
         def.setId(5L);
         when(checkDefinitionRepository.findById(5L)).thenReturn(Optional.of(def));
@@ -261,6 +286,72 @@ class TaskAndSubtaskServiceTest {
         when(traineeCheckProgressRepository.existsByCheckDefinitionId(5L)).thenReturn(true);
         assertThrows(ConflictException.class, () -> checkDefinitionService.deleteCheckDefinition(5L));
         verify(checkDefinitionRepository, never()).delete(any());
+    }
+
+    @Test
+    @DisplayName("LevelService CRUD, weight validation, and reordering work cleanly")
+    void testLevelServiceCrudAndValidation() {
+        when(roadmapRepository.findFirstByIsActiveTrue()).thenReturn(Optional.of(roadmap));
+        when(levelRepository.findMaxPositionByRoadmapId(1L)).thenReturn(1);
+        when(levelRepository.save(any(Level.class))).thenAnswer(inv -> {
+            Level l = inv.getArgument(0);
+            if (l.getId() == null) l.setId(9L);
+            return l;
+        });
+
+        LevelResponse created = levelService.createLevel(LevelRequest.builder()
+                .name("Level 2")
+                .description("Intermediate")
+                .weight(BigDecimal.valueOf(25.00))
+                .build());
+        assertEquals(9L, created.getId());
+        assertEquals(2, created.getPosition());
+        assertEquals(BigDecimal.valueOf(25.00), created.getWeight());
+
+        assertThrows(IllegalArgumentException.class, () -> levelService.createLevel(
+                LevelRequest.builder().name("Bad").weight(BigDecimal.ZERO).build()));
+
+        when(levelRepository.findById(5L)).thenReturn(Optional.of(level));
+        assertThrows(IllegalArgumentException.class, () -> levelService.updateLevelWeight(5L, BigDecimal.ZERO));
+
+        when(levelRepository.findByIdAndRoadmapId(5L, 1L)).thenReturn(Optional.of(level));
+        when(levelRepository.findByRoadmapIdOrderByPositionAsc(1L)).thenReturn(List.of(level));
+        when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase));
+        List<LevelResponse> reordered = levelService.reorderLevels(List.of(new LevelReorderRequest(5L, 2)));
+        assertEquals(1, reordered.size());
+        assertEquals(2, level.getPosition());
+    }
+
+    @Test
+    @DisplayName("Phase move across Levels succeeds within same Roadmap and rejects across different Roadmaps")
+    void testPhaseMoveAcrossLevels() {
+        Level targetLevelSameRoadmap = Level.builder().roadmap(roadmap).name("Level 2").position(2).weight(BigDecimal.TEN).build();
+        targetLevelSameRoadmap.setId(6L);
+
+        when(phaseRepository.findById(10L)).thenReturn(Optional.of(phase));
+        when(levelRepository.findById(6L)).thenReturn(Optional.of(targetLevelSameRoadmap));
+        when(phaseRepository.findMaxPositionByLevelId(6L)).thenReturn(2);
+        when(phaseRepository.save(any(Phase.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PhaseResponse moved = phaseService.updatePhase(10L, PhaseRequest.builder()
+                .levelId(6L)
+                .name("Phase 1 Moved")
+                .weight(BigDecimal.TEN)
+                .build());
+        assertEquals(6L, moved.getLevelId());
+        assertEquals(3, moved.getPosition());
+
+        Roadmap otherRoadmap = Roadmap.builder().name("Other").build();
+        otherRoadmap.setId(2L);
+        Level otherRoadmapLevel = Level.builder().roadmap(otherRoadmap).name("Foreign Level").position(1).weight(BigDecimal.TEN).build();
+        otherRoadmapLevel.setId(99L);
+
+        when(levelRepository.findById(99L)).thenReturn(Optional.of(otherRoadmapLevel));
+        assertThrows(BusinessRuleException.class, () -> phaseService.updatePhase(10L, PhaseRequest.builder()
+                .levelId(99L)
+                .name("Invalid Move")
+                .weight(BigDecimal.TEN)
+                .build()));
     }
 
     @Test
@@ -273,11 +364,9 @@ class TaskAndSubtaskServiceTest {
                 .weight(BigDecimal.TEN)
                 .build();
 
-        // 0 subtasks
         when(subtaskRepository.existsByTaskId(100L)).thenReturn(false);
         assertThrows(BusinessRuleException.class, () -> taskService.updateTask(100L, blankReq));
 
-        // >= 1 subtasks
         when(subtaskRepository.existsByTaskId(100L)).thenReturn(true);
         assertThrows(BusinessRuleException.class, () -> taskService.updateTask(100L, blankReq));
         verify(taskRepository, never()).save(any());
@@ -319,6 +408,6 @@ class TaskAndSubtaskServiceTest {
 
         SubtaskResponse deactivatedSub = subtaskService.deactivateSubtask(1000L);
         assertFalse(deactivatedSub.isActive());
-        assertTrue(sampleTask.getName().equals("Leaf Task"));
+        assertEquals("Leaf Task", sampleTask.getName());
     }
 }

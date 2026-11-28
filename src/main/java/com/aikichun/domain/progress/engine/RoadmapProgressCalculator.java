@@ -8,11 +8,13 @@ import com.aikichun.domain.progress.dto.TraineeItemProgressResponse;
 import com.aikichun.domain.progress.dto.TraineeRoadmapProgressResponse;
 import com.aikichun.domain.progress.entity.TraineeCheckProgress;
 import com.aikichun.domain.roadmap.dto.PriorityTaskResponse;
+import com.aikichun.domain.roadmap.dto.TraineeLevelResponse;
 import com.aikichun.domain.roadmap.dto.TraineePhaseResponse;
 import com.aikichun.domain.roadmap.dto.TraineeRoadmapHierarchyResponse;
 import com.aikichun.domain.roadmap.dto.TraineeSubtaskResponse;
 import com.aikichun.domain.roadmap.dto.TraineeTaskResponse;
 import com.aikichun.domain.roadmap.entity.AccessMode;
+import com.aikichun.domain.roadmap.entity.Level;
 import com.aikichun.domain.roadmap.entity.Phase;
 import com.aikichun.domain.roadmap.entity.Roadmap;
 import com.aikichun.domain.roadmap.entity.Subtask;
@@ -30,8 +32,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Single source of truth for Step 1 weighted progress calculation across
- * Roadmap -> Phase -> Task (Leaf or Container) -> Subtask.
+ * Single source of truth for Step 2 4-layer weighted progress calculation across
+ * Roadmap -> Level -> Phase -> Task (Leaf or Container) -> Subtask.
  *
  * All intermediate fractions use BigDecimal scale 6 (HALF_UP) and round to
  * scale 2 only for final output fields, ensuring zero rounding drift between
@@ -48,7 +50,7 @@ public final class RoadmapProgressCalculator {
     public static TraineeRoadmapHierarchyResponse computeHierarchy(
             UUID traineeId,
             Roadmap roadmap,
-            List<Phase> phases,
+            List<Level> levels,
             Map<Long, List<CheckAssignment>> taskAssignmentsByTaskId,
             Map<Long, List<CheckAssignment>> subtaskAssignmentsBySubtaskId,
             Map<String, TraineeCheckProgress> taskCheckProgressMap,
@@ -56,200 +58,245 @@ public final class RoadmapProgressCalculator {
 
         AccessMode accessMode = roadmap.getAccessMode() != null ? roadmap.getAccessMode() : AccessMode.OPEN;
 
-        List<Phase> orderedPhases = phases == null ? Collections.emptyList()
-                : phases.stream().sorted(Comparator.comparingInt(Phase::getPosition)).toList();
+        List<Level> orderedLevels = levels == null ? Collections.emptyList()
+                : levels.stream()
+                        .filter(Objects::nonNull)
+                        .sorted(Comparator.comparingInt(Level::getPosition))
+                        .toList();
 
         BigDecimal totalRoadmapWeight = BigDecimal.ZERO;
+        for (Level level : orderedLevels) {
+            totalRoadmapWeight = totalRoadmapWeight.add(positiveWeightOrDefault(level.getWeight()));
+        }
+
         BigDecimal earnedRoadmapPoints = BigDecimal.ZERO;
         int totalTasksCount = 0;
         int completedTasksCount = 0;
         int inProgressTasksCount = 0;
 
-        List<TraineePhaseResponse> phaseResponses = new ArrayList<>();
+        List<TraineeLevelResponse> levelResponses = new ArrayList<>();
 
-        for (Phase phase : orderedPhases) {
-            BigDecimal phaseWeight = positiveWeightOrDefault(phase.getWeight());
-            totalRoadmapWeight = totalRoadmapWeight.add(phaseWeight);
+        for (Level level : orderedLevels) {
+            BigDecimal levelWeight = positiveWeightOrDefault(level.getWeight());
+            BigDecimal percentageOfRoadmap = DynamicProgressEngine.calculatePercentage(levelWeight, totalRoadmapWeight);
 
-            List<Task> activeTasks = phase.getTasks() == null ? Collections.emptyList()
-                    : phase.getTasks().stream()
+            List<Phase> orderedPhases = level.getPhases() == null ? Collections.emptyList()
+                    : level.getPhases().stream()
                             .filter(Objects::nonNull)
-                            .filter(Task::isActive)
-                            .sorted(Comparator.comparingInt(Task::getPosition))
+                            .sorted(Comparator.comparingInt(Phase::getPosition))
                             .toList();
 
-            // All active Tasks in Phase contribute to Phase denominator
-            BigDecimal totalTaskWeightInPhase = BigDecimal.ZERO;
-            for (Task task : activeTasks) {
-                totalTaskWeightInPhase = totalTaskWeightInPhase.add(positiveWeightOrDefault(task.getWeight()));
-            }
+            BigDecimal totalPhaseWeightInLevel = BigDecimal.ZERO;
+            BigDecimal earnedPhasePointsInLevel = BigDecimal.ZERO;
+            List<TraineePhaseResponse> phaseResponses = new ArrayList<>();
+            int levelTasksCount = 0;
 
-            BigDecimal earnedTaskPointsInPhase = BigDecimal.ZERO;
-            List<TraineeTaskResponse> taskResponses = new ArrayList<>();
+            for (Phase phase : orderedPhases) {
+                BigDecimal phaseWeight = positiveWeightOrDefault(phase.getWeight());
+                totalPhaseWeightInLevel = totalPhaseWeightInLevel.add(phaseWeight);
 
-            for (Task task : activeTasks) {
-                totalTasksCount++;
-                BigDecimal taskWeight = positiveWeightOrDefault(task.getWeight());
-                BigDecimal percentageOfPhase = DynamicProgressEngine.calculatePercentage(taskWeight, totalTaskWeightInPhase);
+                List<Task> activeTasks = phase.getTasks() == null ? Collections.emptyList()
+                        : phase.getTasks().stream()
+                                .filter(Objects::nonNull)
+                                .filter(Task::isActive)
+                                .sorted(Comparator.comparingInt(Task::getPosition))
+                                .toList();
 
-                List<Subtask> allSubtasks = task.getSubtasks() == null ? Collections.emptyList() : task.getSubtasks();
-                // Check-ownership delegation: true iff Task owns >= 1 Subtask (active or inactive)
-                boolean hasSubtasks = !allSubtasks.isEmpty();
+                // All active Tasks in Phase contribute to Phase denominator
+                BigDecimal totalTaskWeightInPhase = BigDecimal.ZERO;
+                for (Task task : activeTasks) {
+                    totalTaskWeightInPhase = totalTaskWeightInPhase.add(positiveWeightOrDefault(task.getWeight()));
+                }
 
-                BigDecimal taskFraction;
-                BigDecimal taskProgressPercentage;
-                List<CheckDefinitionResponse> directTaskChecks = Collections.emptyList();
-                TraineeItemProgressResponse directTaskProgress = null;
-                List<TraineeSubtaskResponse> subtaskResponses = new ArrayList<>();
+                BigDecimal earnedTaskPointsInPhase = BigDecimal.ZERO;
+                List<TraineeTaskResponse> taskResponses = new ArrayList<>();
 
-                if (!hasSubtasks) {
-                    // Direct checks on Task (0 subtasks)
-                    List<CheckAssignment> assignments = taskAssignmentsByTaskId.getOrDefault(task.getId(), Collections.emptyList());
-                    directTaskChecks = assignments.stream()
-                            .map(a -> CheckDefinitionResponse.fromEntity(a.getCheckDefinition()))
-                            .toList();
+                for (Task task : activeTasks) {
+                    totalTasksCount++;
+                    BigDecimal taskWeight = positiveWeightOrDefault(task.getWeight());
+                    BigDecimal percentageOfPhase = DynamicProgressEngine.calculatePercentage(taskWeight, totalTaskWeightInPhase);
 
-                    directTaskProgress = buildItemProgress(
-                            traineeId,
-                            task.getId(),
-                            null,
-                            phase.getId(),
-                            task.getName(),
-                            assignments,
-                            taskCheckProgressMap,
-                            task.getId()
-                    );
+                    List<Subtask> allSubtasks = task.getSubtasks() == null ? Collections.emptyList() : task.getSubtasks();
+                    // Check-ownership delegation: true iff Task owns >= 1 Subtask (active or inactive)
+                    boolean hasSubtasks = !allSubtasks.isEmpty();
 
-                    int totalChecks = directTaskProgress.getTotalChecksCount();
-                    int completedChecks = directTaskProgress.getCompletedChecksCount();
+                    BigDecimal taskFraction;
+                    BigDecimal taskProgressPercentage;
+                    List<CheckDefinitionResponse> directTaskChecks = Collections.emptyList();
+                    TraineeItemProgressResponse directTaskProgress = null;
+                    List<TraineeSubtaskResponse> subtaskResponses = new ArrayList<>();
 
-                    taskFraction = DynamicProgressEngine.calculateChecksFraction(completedChecks, totalChecks);
-                    taskProgressPercentage = directTaskProgress.getProgressPercentage();
-
-                    if (totalChecks > 0) {
-                        if (completedChecks == totalChecks) {
-                            completedTasksCount++;
-                        } else if (completedChecks > 0) {
-                            inProgressTasksCount++;
-                        }
-                    }
-                } else {
-                    // Delegated checks on Subtasks (1..N subtasks; zero-check subtasks excluded from Task denominator)
-                    List<Subtask> activeSubtasks = allSubtasks.stream()
-                            .filter(Objects::nonNull)
-                            .filter(Subtask::isActive)
-                            .sorted(Comparator.comparingInt(Subtask::getPosition))
-                            .toList();
-
-                    BigDecimal totalSubtaskWeightWithChecks = BigDecimal.ZERO;
-                    BigDecimal earnedSubtaskPoints = BigDecimal.ZERO;
-                    boolean allCheckableSubtasksCompleted = true;
-                    boolean anySubtaskCheckCompleted = false;
-
-                    for (Subtask subtask : activeSubtasks) {
-                        List<CheckAssignment> assignments = subtaskAssignmentsBySubtaskId
-                                .getOrDefault(subtask.getId(), Collections.emptyList());
-                        List<CheckDefinitionResponse> subtaskChecks = assignments.stream()
+                    if (!hasSubtasks) {
+                        // Direct checks on Task (0 subtasks)
+                        List<CheckAssignment> assignments = taskAssignmentsByTaskId.getOrDefault(task.getId(), Collections.emptyList());
+                        directTaskChecks = assignments.stream()
                                 .map(a -> CheckDefinitionResponse.fromEntity(a.getCheckDefinition()))
                                 .toList();
 
-                        TraineeItemProgressResponse subtaskProgress = buildItemProgress(
+                        directTaskProgress = buildItemProgress(
                                 traineeId,
                                 task.getId(),
-                                subtask.getId(),
+                                null,
                                 phase.getId(),
-                                subtask.getTitle(),
+                                task.getName(),
                                 assignments,
-                                subtaskCheckProgressMap,
-                                subtask.getId()
+                                taskCheckProgressMap,
+                                task.getId()
                         );
 
-                        int totalChecks = subtaskProgress.getTotalChecksCount();
-                        int completedChecks = subtaskProgress.getCompletedChecksCount();
-                        BigDecimal subtaskWeight = positiveWeightOrDefault(subtask.getWeight());
+                        int totalChecks = directTaskProgress.getTotalChecksCount();
+                        int completedChecks = directTaskProgress.getCompletedChecksCount();
+
+                        taskFraction = DynamicProgressEngine.calculateChecksFraction(completedChecks, totalChecks);
+                        taskProgressPercentage = directTaskProgress.getProgressPercentage();
 
                         if (totalChecks > 0) {
-                            totalSubtaskWeightWithChecks = totalSubtaskWeightWithChecks.add(subtaskWeight);
-                            BigDecimal subtaskFraction = DynamicProgressEngine.calculateChecksFraction(completedChecks, totalChecks);
-                            earnedSubtaskPoints = earnedSubtaskPoints.add(subtaskWeight.multiply(subtaskFraction));
-
-                            if (completedChecks > 0) {
-                                anySubtaskCheckCompleted = true;
-                            }
-                            if (completedChecks < totalChecks) {
-                                allCheckableSubtasksCompleted = false;
+                            if (completedChecks == totalChecks) {
+                                completedTasksCount++;
+                            } else if (completedChecks > 0) {
+                                inProgressTasksCount++;
                             }
                         }
+                    } else {
+                        // Delegated checks on Subtasks (1..N subtasks; zero-check subtasks excluded from Task denominator)
+                        List<Subtask> activeSubtasks = allSubtasks.stream()
+                                .filter(Objects::nonNull)
+                                .filter(Subtask::isActive)
+                                .sorted(Comparator.comparingInt(Subtask::getPosition))
+                                .toList();
 
-                        subtaskResponses.add(TraineeSubtaskResponse.builder()
-                                .id(subtask.getId())
-                                .taskId(task.getId())
-                                .code(subtask.getCode())
-                                .title(subtask.getTitle())
-                                .description(subtask.getDescription())
-                                .link(subtask.getLink())
-                                .weight(subtask.getWeight())
-                                .position(subtask.getPosition())
-                                .isMain(subtask.isMain())
-                                .active(subtask.isActive())
-                                .checks(subtaskChecks)
-                                .progress(subtaskProgress)
-                                .build());
-                    }
+                        BigDecimal totalSubtaskWeightWithChecks = BigDecimal.ZERO;
+                        BigDecimal earnedSubtaskPoints = BigDecimal.ZERO;
+                        boolean allCheckableSubtasksCompleted = true;
+                        boolean anySubtaskCheckCompleted = false;
 
-                    taskFraction = DynamicProgressEngine.calculateFraction(earnedSubtaskPoints, totalSubtaskWeightWithChecks);
-                    taskProgressPercentage = DynamicProgressEngine.fractionToPercentage(taskFraction);
+                        for (Subtask subtask : activeSubtasks) {
+                            List<CheckAssignment> assignments = subtaskAssignmentsBySubtaskId
+                                    .getOrDefault(subtask.getId(), Collections.emptyList());
+                            List<CheckDefinitionResponse> subtaskChecks = assignments.stream()
+                                    .map(a -> CheckDefinitionResponse.fromEntity(a.getCheckDefinition()))
+                                    .toList();
 
-                    if (totalSubtaskWeightWithChecks.compareTo(BigDecimal.ZERO) > 0) {
-                        if (allCheckableSubtasksCompleted) {
-                            completedTasksCount++;
-                        } else if (anySubtaskCheckCompleted) {
-                            inProgressTasksCount++;
+                            TraineeItemProgressResponse subtaskProgress = buildItemProgress(
+                                    traineeId,
+                                    task.getId(),
+                                    subtask.getId(),
+                                    phase.getId(),
+                                    subtask.getTitle(),
+                                    assignments,
+                                    subtaskCheckProgressMap,
+                                    subtask.getId()
+                            );
+
+                            int totalChecks = subtaskProgress.getTotalChecksCount();
+                            int completedChecks = subtaskProgress.getCompletedChecksCount();
+                            BigDecimal subtaskWeight = positiveWeightOrDefault(subtask.getWeight());
+
+                            if (totalChecks > 0) {
+                                totalSubtaskWeightWithChecks = totalSubtaskWeightWithChecks.add(subtaskWeight);
+                                BigDecimal subtaskFraction = DynamicProgressEngine.calculateChecksFraction(completedChecks, totalChecks);
+                                earnedSubtaskPoints = earnedSubtaskPoints.add(subtaskWeight.multiply(subtaskFraction));
+
+                                if (completedChecks > 0) {
+                                    anySubtaskCheckCompleted = true;
+                                }
+                                if (completedChecks < totalChecks) {
+                                    allCheckableSubtasksCompleted = false;
+                                }
+                            }
+
+                            subtaskResponses.add(TraineeSubtaskResponse.builder()
+                                    .id(subtask.getId())
+                                    .taskId(task.getId())
+                                    .code(subtask.getCode())
+                                    .title(subtask.getTitle())
+                                    .description(subtask.getDescription())
+                                    .link(subtask.getLink())
+                                    .weight(subtask.getWeight())
+                                    .position(subtask.getPosition())
+                                    .isMain(subtask.isMain())
+                                    .active(subtask.isActive())
+                                    .checks(subtaskChecks)
+                                    .progress(subtaskProgress)
+                                    .build());
+                        }
+
+                        taskFraction = DynamicProgressEngine.calculateFraction(earnedSubtaskPoints, totalSubtaskWeightWithChecks);
+                        taskProgressPercentage = DynamicProgressEngine.fractionToPercentage(taskFraction);
+
+                        if (totalSubtaskWeightWithChecks.compareTo(BigDecimal.ZERO) > 0) {
+                            if (allCheckableSubtasksCompleted) {
+                                completedTasksCount++;
+                            } else if (anySubtaskCheckCompleted) {
+                                inProgressTasksCount++;
+                            }
                         }
                     }
+
+                    earnedTaskPointsInPhase = earnedTaskPointsInPhase.add(taskWeight.multiply(taskFraction));
+
+                    taskResponses.add(TraineeTaskResponse.builder()
+                            .id(task.getId())
+                            .phaseId(phase.getId())
+                            .priorityTask(PriorityTaskResponse.fromEntity(task.getPriority()))
+                            .code(task.getCode())
+                            .name(task.getName())
+                            .description(task.getDescription())
+                            .link(task.getLink())
+                            .weight(task.getWeight())
+                            .position(task.getPosition())
+                            .progressPercentage(taskProgressPercentage)
+                            .percentageOfPhase(percentageOfPhase)
+                            .hasSubtasks(hasSubtasks)
+                            .checks(directTaskChecks)
+                            .progress(directTaskProgress)
+                            .subtasks(subtaskResponses)
+                            .build());
                 }
 
-                earnedTaskPointsInPhase = earnedTaskPointsInPhase.add(taskWeight.multiply(taskFraction));
+                BigDecimal phaseFraction = DynamicProgressEngine.calculateFraction(earnedTaskPointsInPhase, totalTaskWeightInPhase);
+                BigDecimal phaseProgressPercentage = DynamicProgressEngine.fractionToPercentage(phaseFraction);
 
-                taskResponses.add(TraineeTaskResponse.builder()
-                        .id(task.getId())
-                        .phaseId(phase.getId())
-                        .priorityTask(PriorityTaskResponse.fromEntity(task.getPriority()))
-                        .code(task.getCode())
-                        .name(task.getName())
-                        .description(task.getDescription())
-                        .link(task.getLink())
-                        .weight(task.getWeight())
-                        .position(task.getPosition())
-                        .progressPercentage(taskProgressPercentage)
-                        .percentageOfPhase(percentageOfPhase)
-                        .hasSubtasks(hasSubtasks)
-                        .checks(directTaskChecks)
-                        .progress(directTaskProgress)
-                        .subtasks(subtaskResponses)
+                earnedPhasePointsInLevel = earnedPhasePointsInLevel.add(phaseWeight.multiply(phaseFraction));
+                levelTasksCount += taskResponses.size();
+
+                phaseResponses.add(TraineePhaseResponse.builder()
+                        .id(phase.getId())
+                        .levelId(level.getId())
+                        .name(phase.getName())
+                        .description(phase.getDescription())
+                        .link(phase.getLink())
+                        .weight(phase.getWeight())
+                        .position(phase.getPosition())
+                        .progressPercentage(phaseProgressPercentage)
+                        .tasksCount(taskResponses.size())
+                        .tasks(taskResponses)
                         .build());
             }
 
-            BigDecimal phaseFraction = DynamicProgressEngine.calculateFraction(earnedTaskPointsInPhase, totalTaskWeightInPhase);
-            BigDecimal phaseProgressPercentage = DynamicProgressEngine.fractionToPercentage(phaseFraction);
+            BigDecimal levelFraction = DynamicProgressEngine.calculateFraction(earnedPhasePointsInLevel, totalPhaseWeightInLevel);
+            BigDecimal levelProgressPercentage = DynamicProgressEngine.fractionToPercentage(levelFraction);
 
-            earnedRoadmapPoints = earnedRoadmapPoints.add(phaseWeight.multiply(phaseFraction));
+            earnedRoadmapPoints = earnedRoadmapPoints.add(levelWeight.multiply(levelFraction));
 
-            phaseResponses.add(TraineePhaseResponse.builder()
-                    .id(phase.getId())
+            levelResponses.add(TraineeLevelResponse.builder()
+                    .id(level.getId())
                     .roadmapId(roadmap.getId())
-                    .name(phase.getName())
-                    .description(phase.getDescription())
-                    .link(phase.getLink())
-                    .weight(phase.getWeight())
-                    .position(phase.getPosition())
-                    .progressPercentage(phaseProgressPercentage)
-                    .tasksCount(taskResponses.size())
-                    .tasks(taskResponses)
+                    .name(level.getName())
+                    .description(level.getDescription())
+                    .link(level.getLink())
+                    .weight(level.getWeight())
+                    .position(level.getPosition())
+                    .progressPercentage(levelProgressPercentage)
+                    .percentageOfRoadmap(percentageOfRoadmap)
+                    .phasesCount(phaseResponses.size())
+                    .tasksCount(levelTasksCount)
+                    .phases(phaseResponses)
                     .build());
         }
 
-        applyPhaseLocking(phaseResponses, accessMode);
+        applyCrossLevelPhaseLocking(levelResponses, accessMode);
+        ActiveHint activeHint = resolveActiveHint(levelResponses);
 
         BigDecimal overallPercentage = DynamicProgressEngine.calculatePercentage(earnedRoadmapPoints, totalRoadmapWeight);
 
@@ -270,31 +317,89 @@ public final class RoadmapProgressCalculator {
                 .description(roadmap.getDescription())
                 .isActive(roadmap.isActive())
                 .accessMode(accessMode)
-                .phases(phaseResponses)
+                .levels(levelResponses)
+                .activeLevelId(activeHint.activeLevelId())
+                .activePhaseId(activeHint.activePhaseId())
                 .progressSummary(progressSummary)
                 .build();
     }
 
-    public static void applyPhaseLocking(List<TraineePhaseResponse> phases, AccessMode accessMode) {
-        if (phases == null || phases.isEmpty()) {
+    public static void applyCrossLevelPhaseLocking(List<TraineeLevelResponse> levels, AccessMode accessMode) {
+        if (levels == null || levels.isEmpty()) {
             return;
         }
         if (accessMode != AccessMode.PROGRESSIVE) {
-            phases.forEach(p -> p.setLocked(false));
+            for (TraineeLevelResponse level : levels) {
+                level.setLocked(false);
+                if (level.getPhases() != null) {
+                    level.getPhases().forEach(p -> p.setLocked(false));
+                }
+            }
             return;
         }
 
-        int firstIncompleteIndex = phases.size();
-        for (int i = 0; i < phases.size(); i++) {
-            BigDecimal pct = phases.get(i).getProgressPercentage();
+        List<TraineePhaseResponse> flatPhases = new ArrayList<>();
+        for (TraineeLevelResponse level : levels) {
+            if (level.getPhases() != null) {
+                flatPhases.addAll(level.getPhases());
+            }
+        }
+
+        int firstIncompleteIndex = flatPhases.size();
+        for (int i = 0; i < flatPhases.size(); i++) {
+            BigDecimal pct = flatPhases.get(i).getProgressPercentage();
             if (pct == null || pct.compareTo(HUNDRED) < 0) {
                 firstIncompleteIndex = i;
                 break;
             }
         }
-        for (int i = 0; i < phases.size(); i++) {
-            phases.get(i).setLocked(i > firstIncompleteIndex);
+        for (int i = 0; i < flatPhases.size(); i++) {
+            flatPhases.get(i).setLocked(i > firstIncompleteIndex);
         }
+
+        boolean hasIncompleteEarlierPhase = false;
+        for (TraineeLevelResponse level : levels) {
+            List<TraineePhaseResponse> phases = level.getPhases();
+            if (phases == null || phases.isEmpty()) {
+                level.setLocked(hasIncompleteEarlierPhase);
+            } else {
+                level.setLocked(phases.stream().allMatch(TraineePhaseResponse::isLocked));
+                boolean levelHasIncompletePhase = phases.stream()
+                        .anyMatch(p -> p.getProgressPercentage() == null || p.getProgressPercentage().compareTo(HUNDRED) < 0);
+                if (levelHasIncompletePhase) {
+                    hasIncompleteEarlierPhase = true;
+                }
+            }
+        }
+    }
+
+    private static ActiveHint resolveActiveHint(List<TraineeLevelResponse> levels) {
+        if (levels == null || levels.isEmpty()) {
+            return new ActiveHint(null, null);
+        }
+
+        List<TraineePhaseResponse> flatPhases = new ArrayList<>();
+        for (TraineeLevelResponse level : levels) {
+            if (level.getPhases() != null) {
+                flatPhases.addAll(level.getPhases());
+            }
+        }
+
+        if (flatPhases.isEmpty()) {
+            return new ActiveHint(levels.get(0).getId(), null);
+        }
+
+        for (TraineePhaseResponse phase : flatPhases) {
+            if (!phase.isLocked() && (phase.getProgressPercentage() == null || phase.getProgressPercentage().compareTo(HUNDRED) < 0)) {
+                return new ActiveHint(phase.getLevelId(), phase.getId());
+            }
+        }
+
+        TraineePhaseResponse lastPhase = flatPhases.get(flatPhases.size() - 1);
+        return new ActiveHint(lastPhase.getLevelId(), lastPhase.getId());
+    }
+
+    private record ActiveHint(Long activeLevelId, Long activePhaseId) {
     }
 
     public static TraineeItemProgressResponse buildItemProgress(

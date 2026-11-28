@@ -16,7 +16,7 @@ import java.util.List;
 @AllArgsConstructor
 public class TraineePhaseResponse {
     private Long id;
-    private Long roadmapId;
+    private Long levelId;
     private String name;
     private String description;
     private String link;

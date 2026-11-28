@@ -19,10 +19,12 @@ import com.aikichun.domain.progress.repository.TraineeTaskProgressRepository;
 import com.aikichun.domain.roadmap.dto.TraineePhaseResponse;
 import com.aikichun.domain.roadmap.dto.TraineeRoadmapHierarchyResponse;
 import com.aikichun.domain.roadmap.entity.AccessMode;
+import com.aikichun.domain.roadmap.entity.Level;
 import com.aikichun.domain.roadmap.entity.Phase;
 import com.aikichun.domain.roadmap.entity.Roadmap;
 import com.aikichun.domain.roadmap.entity.Subtask;
 import com.aikichun.domain.roadmap.entity.Task;
+import com.aikichun.domain.roadmap.repository.LevelRepository;
 import com.aikichun.domain.roadmap.repository.PhaseRepository;
 import com.aikichun.domain.roadmap.repository.RoadmapRepository;
 import com.aikichun.domain.roadmap.repository.SubtaskRepository;
@@ -51,6 +53,7 @@ public class TraineeProgressService {
     private final CheckAssignmentRepository checkAssignmentRepository;
     private final CheckDefinitionRepository checkDefinitionRepository;
     private final RoadmapRepository roadmapRepository;
+    private final LevelRepository levelRepository;
     private final PhaseRepository phaseRepository;
     private final TaskRepository taskRepository;
     private final SubtaskRepository subtaskRepository;
@@ -241,12 +244,12 @@ public class TraineeProgressService {
 
     @Transactional(readOnly = true)
     public TraineeRoadmapProgressResponse calculateRoadmapProgress(UUID traineeId, Long roadmapId) {
-        List<Phase> phases = phaseRepository.findAllPhasesWithTasksInRoadmap(roadmapId);
-        if (phases.isEmpty()) {
+        List<Level> levels = levelRepository.findAllLevelsWithPhasesInRoadmap(roadmapId);
+        if (levels.isEmpty()) {
             return buildEmptyRoadmapProgress(traineeId, roadmapId);
         }
 
-        Roadmap roadmap = phases.get(0).getRoadmap();
+        Roadmap roadmap = levels.get(0).getRoadmap();
         if (roadmap == null) {
             roadmap = roadmapRepository.findById(roadmapId).orElseGet(() -> {
                 Roadmap fallback = new Roadmap();
@@ -255,29 +258,33 @@ public class TraineeProgressService {
             });
         }
 
-        return buildTraineeHierarchyFromLoadedPhases(traineeId, roadmap, phases).getProgressSummary();
+        return buildTraineeHierarchyFromLoadedLevels(traineeId, roadmap, levels).getProgressSummary();
     }
 
     @Transactional(readOnly = true)
     public TraineeRoadmapHierarchyResponse buildTraineeHierarchy(UUID traineeId, Roadmap roadmap) {
-        List<Phase> phases = phaseRepository.findAllPhasesWithTasksInRoadmap(roadmap.getId());
-        return buildTraineeHierarchyFromLoadedPhases(traineeId, roadmap, phases);
+        List<Level> levels = levelRepository.findAllLevelsWithPhasesInRoadmap(roadmap.getId());
+        return buildTraineeHierarchyFromLoadedLevels(traineeId, roadmap, levels);
     }
 
-    private TraineeRoadmapHierarchyResponse buildTraineeHierarchyFromLoadedPhases(
+    private TraineeRoadmapHierarchyResponse buildTraineeHierarchyFromLoadedLevels(
             UUID traineeId,
             Roadmap roadmap,
-            List<Phase> phases) {
+            List<Level> levels) {
 
-        if (!phases.isEmpty()) {
-            // Second query of two-query JOIN FETCH pattern to hydrate task.subtasks without MultipleBagFetchException
-            taskRepository.findAllTasksWithSubtasksInRoadmap(roadmap.getId());
+        List<Phase> loadedPhases = Collections.emptyList();
+        if (!levels.isEmpty()) {
+            // Queries 2 and 3 of the 3-query JOIN FETCH pattern to avoid MultipleBagFetchException
+            loadedPhases = phaseRepository.findAllPhasesWithTasksInRoadmap(roadmap.getId());
+            if (!loadedPhases.isEmpty()) {
+                taskRepository.findAllTasksWithSubtasksInRoadmap(roadmap.getId());
+            }
         }
 
         List<Long> activeLeafTaskIds = new ArrayList<>();
         List<Long> activeSubtaskIds = new ArrayList<>();
 
-        for (Phase phase : phases) {
+        for (Phase phase : loadedPhases) {
             if (phase.getTasks() == null) continue;
             for (Task task : phase.getTasks()) {
                 if (task == null || !task.isActive()) continue;
@@ -327,7 +334,7 @@ public class TraineeProgressService {
         return RoadmapProgressCalculator.computeHierarchy(
                 traineeId,
                 roadmap,
-                phases,
+                levels,
                 taskAssignmentsByTaskId,
                 subtaskAssignmentsBySubtaskId,
                 taskCheckProgressMap,
@@ -336,16 +343,18 @@ public class TraineeProgressService {
     }
 
     private void assertPhaseUnlockedIfProgressive(UUID traineeId, Phase phase, boolean isAdmin) {
-        if (isAdmin || phase == null || phase.getRoadmap() == null) {
+        if (isAdmin || phase == null || phase.getLevel() == null || phase.getLevel().getRoadmap() == null) {
             return;
         }
-        Roadmap roadmap = phase.getRoadmap();
+        Roadmap roadmap = phase.getLevel().getRoadmap();
         if (roadmap.getAccessMode() != AccessMode.PROGRESSIVE) {
             return;
         }
 
         TraineeRoadmapHierarchyResponse hierarchy = buildTraineeHierarchy(traineeId, roadmap);
-        boolean locked = hierarchy.getPhases().stream()
+        boolean locked = hierarchy.getLevels().stream()
+                .filter(l -> l.getPhases() != null)
+                .flatMap(l -> l.getPhases().stream())
                 .filter(p -> Objects.equals(p.getId(), phase.getId()))
                 .findFirst()
                 .map(TraineePhaseResponse::isLocked)

@@ -22,7 +22,7 @@ public class RoadmapHierarchyResponse {
     @Builder.Default
     private AccessMode accessMode = AccessMode.OPEN;
     @Builder.Default
-    private List<PhaseResponse> phases = new ArrayList<>();
+    private List<LevelResponse> levels = new ArrayList<>();
     private Instant createdAt;
     private Instant updatedAt;
 }

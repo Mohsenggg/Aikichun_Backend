@@ -1,5 +1,8 @@
 package com.aikichun.domain.roadmap.controller;
 
+import com.aikichun.domain.roadmap.dto.LevelReorderRequest;
+import com.aikichun.domain.roadmap.dto.LevelRequest;
+import com.aikichun.domain.roadmap.dto.LevelResponse;
 import com.aikichun.domain.roadmap.dto.PhaseReorderRequest;
 import com.aikichun.domain.roadmap.dto.PhaseRequest;
 import com.aikichun.domain.roadmap.dto.PhaseResponse;
@@ -16,6 +19,7 @@ import com.aikichun.domain.roadmap.dto.TaskReorderRequest;
 import com.aikichun.domain.roadmap.dto.TaskRequest;
 import com.aikichun.domain.roadmap.dto.TaskResponse;
 import com.aikichun.domain.roadmap.dto.WeightRequest;
+import com.aikichun.domain.roadmap.service.LevelService;
 import com.aikichun.domain.roadmap.service.PhaseService;
 import com.aikichun.domain.roadmap.service.PriorityTaskService;
 import com.aikichun.domain.roadmap.service.RoadmapService;
@@ -44,6 +48,7 @@ import java.util.List;
 public class CoachRoadmapController {
 
     private final RoadmapService roadmapService;
+    private final LevelService levelService;
     private final PhaseService phaseService;
     private final PriorityTaskService priorityTaskService;
     private final TaskService taskService;
@@ -62,6 +67,51 @@ public class CoachRoadmapController {
             @PathVariable Long id,
             @Valid @RequestBody RoadmapRequest request) {
         return ResponseEntity.ok(roadmapService.updateRoadmap(id, request));
+    }
+
+    // --- Levels ---
+
+    @GetMapping("/levels")
+    public ResponseEntity<List<LevelResponse>> getAllLevels() {
+        return ResponseEntity.ok(levelService.getAllLevels());
+    }
+
+    @GetMapping("/levels/{levelId}")
+    public ResponseEntity<LevelResponse> getCoachLevelBuilder(
+            @PathVariable Long levelId,
+            @RequestParam(defaultValue = "true") boolean includeInactive) {
+        return ResponseEntity.ok(roadmapService.getCoachLevelHierarchy(levelId, includeInactive));
+    }
+
+    @PostMapping("/levels")
+    public ResponseEntity<LevelResponse> createLevel(@Valid @RequestBody LevelRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(levelService.createLevel(request));
+    }
+
+    @PutMapping("/levels/{id}")
+    public ResponseEntity<LevelResponse> updateLevel(
+            @PathVariable Long id,
+            @Valid @RequestBody LevelRequest request) {
+        return ResponseEntity.ok(levelService.updateLevel(id, request));
+    }
+
+    @PatchMapping("/levels/{id}/weight")
+    public ResponseEntity<LevelResponse> updateLevelWeight(
+            @PathVariable Long id,
+            @Valid @RequestBody WeightRequest request) {
+        return ResponseEntity.ok(levelService.updateLevelWeight(id, request.getWeight()));
+    }
+
+    @DeleteMapping("/levels/{id}")
+    public ResponseEntity<Void> deleteLevel(@PathVariable Long id) {
+        levelService.deleteLevel(id);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/levels/reorder")
+    public ResponseEntity<List<LevelResponse>> reorderLevels(
+            @Valid @RequestBody List<LevelReorderRequest> requests) {
+        return ResponseEntity.ok(levelService.reorderLevels(requests));
     }
 
     // --- Phases ---
@@ -91,10 +141,11 @@ public class CoachRoadmapController {
         return ResponseEntity.noContent().build();
     }
 
-    @PutMapping("/phases/reorder")
+    @PutMapping("/levels/{levelId}/phases/reorder")
     public ResponseEntity<List<PhaseResponse>> reorderPhases(
+            @PathVariable Long levelId,
             @Valid @RequestBody List<PhaseReorderRequest> requests) {
-        return ResponseEntity.ok(phaseService.reorderPhases(requests));
+        return ResponseEntity.ok(phaseService.reorderPhases(levelId, requests));
     }
 
     // --- Priority Tasks (Reusable Classification Labels) ---

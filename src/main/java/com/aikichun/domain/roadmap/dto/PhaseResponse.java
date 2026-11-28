@@ -17,7 +17,7 @@ import java.util.List;
 @AllArgsConstructor
 public class PhaseResponse {
     private Long id;
-    private Long roadmapId;
+    private Long levelId;
     private String name;
     private String description;
     private int position;
@@ -36,7 +36,7 @@ public class PhaseResponse {
         if (phase == null) return null;
         return PhaseResponse.builder()
                 .id(phase.getId())
-                .roadmapId(phase.getRoadmap() != null ? phase.getRoadmap().getId() : null)
+                .levelId(phase.getLevel() != null ? phase.getLevel().getId() : null)
                 .name(phase.getName())
                 .description(phase.getDescription())
                 .position(phase.getPosition())

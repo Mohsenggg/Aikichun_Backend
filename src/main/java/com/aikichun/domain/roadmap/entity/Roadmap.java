@@ -45,5 +45,5 @@ public class Roadmap extends BaseEntity {
     @OneToMany(mappedBy = "roadmap", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("position ASC")
     @Builder.Default
-    private List<Phase> phases = new ArrayList<>();
+    private List<Level> levels = new ArrayList<>();
 }

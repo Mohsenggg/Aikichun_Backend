@@ -24,6 +24,8 @@ public interface TraineeTaskProgressRepository extends JpaRepository<TraineeTask
 
     boolean existsByTaskId(Long taskId);
 
+    boolean existsByTaskIdIn(Collection<Long> taskIds);
+
     boolean existsBySubtaskId(Long subtaskId);
 
     boolean existsBySubtaskIdIn(Collection<Long> subtaskIds);

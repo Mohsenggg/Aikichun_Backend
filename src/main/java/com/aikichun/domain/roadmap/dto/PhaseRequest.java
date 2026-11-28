@@ -2,6 +2,7 @@ package com.aikichun.domain.roadmap.dto;
 
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -15,6 +16,9 @@ import java.math.BigDecimal;
 @NoArgsConstructor
 @AllArgsConstructor
 public class PhaseRequest {
+
+    @NotNull(message = "Level ID is required")
+    private Long levelId;
 
     @NotBlank(message = "Phase name is required")
     @Size(max = 150, message = "Phase name must not exceed 150 characters")

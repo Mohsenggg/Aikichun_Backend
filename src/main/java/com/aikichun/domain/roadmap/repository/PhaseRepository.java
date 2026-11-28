@@ -12,17 +12,26 @@ import java.util.Optional;
 @Repository
 public interface PhaseRepository extends JpaRepository<Phase, Long> {
 
-    List<Phase> findByRoadmapIdOrderByPositionAsc(Long roadmapId);
+    List<Phase> findByLevelIdOrderByPositionAsc(Long levelId);
 
-    Optional<Phase> findByIdAndRoadmapId(Long id, Long roadmapId);
+    Optional<Phase> findByIdAndLevelId(Long id, Long levelId);
 
-    @Query("SELECT COALESCE(MAX(p.position), 0) FROM Phase p WHERE p.roadmap.id = :roadmapId")
-    int findMaxPositionByRoadmapId(@Param("roadmapId") Long roadmapId);
+    @Query("SELECT COALESCE(MAX(p.position), 0) FROM Phase p WHERE p.level.id = :levelId")
+    int findMaxPositionByLevelId(@Param("levelId") Long levelId);
+
+    @Query("SELECT p.id FROM Phase p WHERE p.level.id = :levelId")
+    List<Long> findAllIdsByLevelId(@Param("levelId") Long levelId);
 
     @Query("SELECT DISTINCT p FROM Phase p " +
-           "JOIN FETCH p.roadmap r " +
+           "JOIN FETCH p.level l " +
            "LEFT JOIN FETCH p.tasks t " +
            "LEFT JOIN FETCH t.priority " +
-           "WHERE r.id = :roadmapId ORDER BY p.position ASC")
+           "WHERE l.roadmap.id = :roadmapId ORDER BY p.position ASC")
     List<Phase> findAllPhasesWithTasksInRoadmap(@Param("roadmapId") Long roadmapId);
+
+    @Query("SELECT DISTINCT p FROM Phase p " +
+           "LEFT JOIN FETCH p.tasks t " +
+           "LEFT JOIN FETCH t.priority " +
+           "WHERE p.level.id = :levelId ORDER BY p.position ASC")
+    List<Phase> findAllPhasesWithTasksInLevel(@Param("levelId") Long levelId);
 }

@@ -8,14 +8,17 @@ import com.aikichun.domain.progress.entity.TraineeCheckProgress;
 import com.aikichun.domain.progress.repository.TraineeCheckProgressRepository;
 import com.aikichun.domain.progress.repository.TraineeTaskProgressRepository;
 import com.aikichun.domain.progress.service.TraineeProgressService;
+import com.aikichun.domain.roadmap.dto.TraineeLevelResponse;
 import com.aikichun.domain.roadmap.dto.TraineePhaseResponse;
 import com.aikichun.domain.roadmap.dto.TraineeRoadmapHierarchyResponse;
 import com.aikichun.domain.roadmap.dto.TraineeTaskResponse;
 import com.aikichun.domain.roadmap.entity.AccessMode;
+import com.aikichun.domain.roadmap.entity.Level;
 import com.aikichun.domain.roadmap.entity.Phase;
 import com.aikichun.domain.roadmap.entity.Roadmap;
 import com.aikichun.domain.roadmap.entity.Subtask;
 import com.aikichun.domain.roadmap.entity.Task;
+import com.aikichun.domain.roadmap.repository.LevelRepository;
 import com.aikichun.domain.roadmap.repository.PhaseRepository;
 import com.aikichun.domain.roadmap.repository.RoadmapRepository;
 import com.aikichun.domain.roadmap.repository.SubtaskRepository;
@@ -48,6 +51,8 @@ class TraineeRoadmapHierarchyServiceTest {
         @Mock
         private RoadmapRepository roadmapRepository;
         @Mock
+        private LevelRepository levelRepository;
+        @Mock
         private PhaseRepository phaseRepository;
         @Mock
         private TaskRepository taskRepository;
@@ -68,6 +73,7 @@ class TraineeRoadmapHierarchyServiceTest {
         private final UUID traineeId = UUID.randomUUID();
 
         private Roadmap roadmap;
+        private Level level1;
         private Phase phase1;
         private Phase phase2;
         private Task task1;
@@ -84,11 +90,13 @@ class TraineeRoadmapHierarchyServiceTest {
                                 checkAssignmentRepository,
                                 checkDefinitionRepository,
                                 roadmapRepository,
+                                levelRepository,
                                 phaseRepository,
                                 taskRepository,
                                 subtaskRepository);
                 roadmapService = new RoadmapService(
                                 roadmapRepository,
+                                levelRepository,
                                 phaseRepository,
                                 taskRepository,
                                 checkAssignmentRepository,
@@ -102,8 +110,17 @@ class TraineeRoadmapHierarchyServiceTest {
                                 .build();
                 roadmap.setId(1L);
 
-                phase1 = Phase.builder()
+                level1 = Level.builder()
                                 .roadmap(roadmap)
+                                .name("Level 1 - Core")
+                                .description("Core belt progression")
+                                .weight(BigDecimal.valueOf(100.00))
+                                .position(1)
+                                .build();
+                level1.setId(5L);
+
+                phase1 = Phase.builder()
+                                .level(level1)
                                 .name("Phase 1 - Basics")
                                 .description("Fundamentals of the system")
                                 .weight(BigDecimal.valueOf(40.00))
@@ -112,7 +129,7 @@ class TraineeRoadmapHierarchyServiceTest {
                 phase1.setId(10L);
 
                 phase2 = Phase.builder()
-                                .roadmap(roadmap)
+                                .level(level1)
                                 .name("Phase 2 - Advanced")
                                 .description("Deep dive")
                                 .weight(BigDecimal.valueOf(60.00))
@@ -156,11 +173,12 @@ class TraineeRoadmapHierarchyServiceTest {
                 phase1.setTasks(new ArrayList<>(List.of(task1, task2)));
                 phase2.setTasks(new ArrayList<>());
 
-                roadmap.setPhases(new ArrayList<>(List.of(phase1, phase2)));
+                level1.setPhases(new ArrayList<>(List.of(phase1, phase2)));
+                roadmap.setLevels(new ArrayList<>(List.of(level1)));
         }
 
         @Test
-        @DisplayName("Should preserve exact Phase/Task/Subtask progress math (17.50% Phase 1), percentageOfPhase, tasksCount, and checks")
+        @DisplayName("Should preserve exact Level/Phase/Task/Subtask progress math (17.50% Phase 1, 7.00% Level 1), activeLevelId, and checks")
         void testGetTraineeRoadmapHierarchyComputations() {
                 CheckDefinition def1 = CheckDefinition.builder().name("Knowledge").build();
                 def1.setId(1L);
@@ -181,6 +199,7 @@ class TraineeRoadmapHierarchyServiceTest {
                                 .checkDefinition(def1).completed(true).build();
 
                 when(roadmapRepository.findFirstByIsActiveTrue()).thenReturn(Optional.of(roadmap));
+                when(levelRepository.findAllLevelsWithPhasesInRoadmap(1L)).thenReturn(List.of(level1));
                 when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase1, phase2));
                 when(checkAssignmentRepository.findBySubtaskIdInWithDefinition(anyCollection()))
                                 .thenReturn(List.of(a1, a2, a3, a4));
@@ -196,10 +215,21 @@ class TraineeRoadmapHierarchyServiceTest {
 
                 assertNotNull(response);
                 assertEquals(AccessMode.OPEN, response.getAccessMode());
-                assertEquals(2, response.getPhases().size());
+                assertEquals(1, response.getLevels().size());
+                assertEquals(5L, response.getActiveLevelId());
+                assertEquals(10L, response.getActivePhaseId());
 
-                TraineePhaseResponse ph1 = response.getPhases().get(0);
+                TraineeLevelResponse lvl = response.getLevels().get(0);
+                assertEquals("Level 1 - Core", lvl.getName());
+                assertEquals(2, lvl.getPhasesCount());
+                assertEquals(2, lvl.getTasksCount());
+                assertFalse(lvl.isLocked());
+                assertEquals(new BigDecimal("7.00"), lvl.getProgressPercentage());
+                assertEquals(2, lvl.getPhases().size());
+
+                TraineePhaseResponse ph1 = lvl.getPhases().get(0);
                 assertEquals("Phase 1 - Basics", ph1.getName());
+                assertEquals(5L, ph1.getLevelId());
                 assertEquals(2, ph1.getTasksCount());
                 assertFalse(ph1.isLocked());
 
@@ -212,11 +242,8 @@ class TraineeRoadmapHierarchyServiceTest {
                 assertFalse(t2.isHasSubtasks());
                 assertNotNull(t2.getProgress());
 
-                // Task 1.1 (3 subtasks): (40*1.0 + 60*0.5) / (40 + 60) = 70.00% (subtaskZeroCheck excluded)
                 assertEquals(new BigDecimal("70.00"), t1.getProgressPercentage());
-                // Task 1.2 (0 subtasks, 0 checks): 0.00%, included in Phase denominator
                 assertEquals(new BigDecimal("0.00"), t2.getProgressPercentage());
-                // Phase 1: (25*0.70 + 75*0.0) / 100 = 17.50%
                 assertEquals(new BigDecimal("17.50"), ph1.getProgressPercentage());
                 assertEquals(2, response.getProgressSummary().getTotalTasksCount());
                 assertEquals(0, response.getProgressSummary().getCompletedTasksCount());
@@ -226,12 +253,20 @@ class TraineeRoadmapHierarchyServiceTest {
         }
 
         @Test
-        @DisplayName("Should lock subsequent Phases when AccessMode is PROGRESSIVE")
+        @DisplayName("Should lock subsequent Phases and Levels when AccessMode is PROGRESSIVE")
         void testProgressiveAccessModeLocking() {
                 roadmap.setAccessMode(AccessMode.PROGRESSIVE);
 
+                Level level2 = Level.builder().roadmap(roadmap).name("Level 2").weight(BigDecimal.TEN).position(2).build();
+                level2.setId(6L);
+                Phase phase3 = Phase.builder().level(level2).name("Phase 3").weight(BigDecimal.TEN).position(1).build();
+                phase3.setId(30L);
+                phase3.setTasks(new ArrayList<>());
+                level2.setPhases(new ArrayList<>(List.of(phase3)));
+
                 when(roadmapRepository.findFirstByIsActiveTrue()).thenReturn(Optional.of(roadmap));
-                when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase1, phase2));
+                when(levelRepository.findAllLevelsWithPhasesInRoadmap(1L)).thenReturn(List.of(level1, level2));
+                when(phaseRepository.findAllPhasesWithTasksInRoadmap(1L)).thenReturn(List.of(phase1, phase2, phase3));
                 when(checkAssignmentRepository.findBySubtaskIdInWithDefinition(anyCollection())).thenReturn(List.of());
                 when(checkAssignmentRepository.findByTaskIdInWithDefinition(anyCollection())).thenReturn(List.of());
                 when(traineeCheckProgressRepository.findByTraineeIdAndSubtaskIdInWithDefinition(eq(traineeId),
@@ -242,7 +277,12 @@ class TraineeRoadmapHierarchyServiceTest {
                 TraineeRoadmapHierarchyResponse response = roadmapService.getTraineeRoadmapHierarchy(traineeId);
 
                 assertEquals(AccessMode.PROGRESSIVE, response.getAccessMode());
-                assertFalse(response.getPhases().get(0).isLocked());
-                assertTrue(response.getPhases().get(1).isLocked());
+                assertFalse(response.getLevels().get(0).isLocked());
+                assertFalse(response.getLevels().get(0).getPhases().get(0).isLocked());
+                assertTrue(response.getLevels().get(0).getPhases().get(1).isLocked());
+                assertTrue(response.getLevels().get(1).isLocked());
+                assertTrue(response.getLevels().get(1).getPhases().get(0).isLocked());
+                assertEquals(5L, response.getActiveLevelId());
+                assertEquals(10L, response.getActivePhaseId());
         }
 }

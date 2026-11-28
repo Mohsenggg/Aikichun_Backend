@@ -51,7 +51,7 @@ public class TaskService {
         }
 
         Phase phase = phaseService.findPhaseEntity(request.getPhaseId());
-        Long roadmapId = phase.getRoadmap() != null ? phase.getRoadmap().getId() : null;
+        Long roadmapId = resolveRoadmapId(phase);
 
         String code = normalizeOptionalString(request.getCode());
         if (code != null && roadmapId != null && taskRepository.existsByRoadmapIdAndCodeIgnoreCase(roadmapId, code, null)) {
@@ -107,10 +107,15 @@ public class TaskService {
         Phase targetPhase = task.getPhase();
         if (request.getPhaseId() != null && !request.getPhaseId().equals(task.getPhase().getId())) {
             targetPhase = phaseService.findPhaseEntity(request.getPhaseId());
+            Long sourceRoadmapId = resolveRoadmapId(task.getPhase());
+            Long targetRoadmapId = resolveRoadmapId(targetPhase);
+            if (sourceRoadmapId != null && targetRoadmapId != null && !sourceRoadmapId.equals(targetRoadmapId)) {
+                throw new BusinessRuleException("Cannot move a task across different roadmaps.");
+            }
             task.setPhase(targetPhase);
         }
 
-        Long roadmapId = targetPhase.getRoadmap() != null ? targetPhase.getRoadmap().getId() : null;
+        Long roadmapId = resolveRoadmapId(targetPhase);
 
         if (request.getCode() != null) {
             String code = request.getCode().trim();
@@ -274,6 +279,13 @@ public class TaskService {
                     .build();
             checkAssignmentRepository.save(assignment);
         }
+    }
+
+    private Long resolveRoadmapId(Phase phase) {
+        if (phase == null || phase.getLevel() == null || phase.getLevel().getRoadmap() == null) {
+            return null;
+        }
+        return phase.getLevel().getRoadmap().getId();
     }
 
     private String normalizeOptionalString(String value) {
