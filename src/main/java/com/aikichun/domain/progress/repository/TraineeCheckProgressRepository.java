@@ -1,6 +1,7 @@
 package com.aikichun.domain.progress.repository;
 
 import com.aikichun.domain.progress.entity.TraineeCheckProgress;
+import com.aikichun.domain.roadmap.entity.Subtask;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -50,6 +51,10 @@ public interface TraineeCheckProgressRepository extends JpaRepository<TraineeChe
     boolean existsBySubtaskIdIn(Collection<Long> subtaskIds);
 
     boolean existsByCheckDefinitionId(Long checkDefinitionId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE TraineeCheckProgress cp SET cp.task = null, cp.subtask = :subtask WHERE cp.task.id = :taskId")
+    int migrateTaskProgressToSubtask(@Param("taskId") Long taskId, @Param("subtask") Subtask subtask);
 
     @Modifying(flushAutomatically = true)
     @Query("DELETE FROM TraineeCheckProgress cp WHERE cp.task.id = :taskId AND cp.completed = false")

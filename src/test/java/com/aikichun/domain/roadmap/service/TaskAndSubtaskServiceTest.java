@@ -25,6 +25,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -85,7 +86,16 @@ class TaskAndSubtaskServiceTest {
         phase = Phase.builder().roadmap(roadmap).name("Phase 1").position(1).weight(BigDecimal.TEN).build();
         phase.setId(10L);
 
-        sampleTask = Task.builder().phase(phase).name("Leaf Task").position(1).weight(BigDecimal.TEN).active(true).build();
+        sampleTask = Task.builder()
+                .phase(phase)
+                .code("T-01")
+                .name("Leaf Task")
+                .description("Original description")
+                .link("https://example.com/orig")
+                .position(1)
+                .weight(BigDecimal.valueOf(15.00))
+                .active(true)
+                .build();
         sampleTask.setId(100L);
 
         sampleSubtask = Subtask.builder().task(sampleTask).title("Subtask 1").position(1).weight(BigDecimal.TEN).isMain(true).active(true).build();
@@ -110,37 +120,15 @@ class TaskAndSubtaskServiceTest {
     }
 
     @Test
-    @DisplayName("Should reject adding a Subtask to a Leaf Task that still has task-level check assignments")
-    void testCreateSubtaskOnLeafTaskWithChecksRejected() {
+    @DisplayName("Adding first Subtask to a 0-subtask Task preserves Task info as Main Subtask #1, migrates checks/progress, and creates new Subtask #2")
+    void testCreateFirstSubtaskConvertsTaskToMainSubtaskAndMigratesHistory() {
         when(taskRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(sampleTask));
-        when(checkAssignmentRepository.existsByTaskId(100L)).thenReturn(true);
-
-        SubtaskCreateRequest req = SubtaskCreateRequest.builder().title("Child").weight(BigDecimal.TEN).build();
-
-        assertThrows(ConflictException.class, () -> subtaskService.createSubtask(100L, req));
-        verify(subtaskRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("Should reject adding a Subtask to a Leaf Task with completed trainee check progress")
-    void testCreateSubtaskOnLeafTaskWithCompletedProgressRejected() {
-        when(taskRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(sampleTask));
-        when(checkAssignmentRepository.existsByTaskId(100L)).thenReturn(false);
-        when(traineeCheckProgressRepository.existsByTaskIdAndCompletedTrue(100L)).thenReturn(true);
-
-        SubtaskCreateRequest req = SubtaskCreateRequest.builder().title("Child").weight(BigDecimal.TEN).build();
-
-        assertThrows(ConflictException.class, () -> subtaskService.createSubtask(100L, req));
-        verify(subtaskRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("Should purge stale completed=false rows and allow Subtask creation when no checks or completed progress exist")
-    void testCreateSubtaskPurgesStaleUncheckedRows() {
-        when(taskRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(sampleTask));
-        when(checkAssignmentRepository.existsByTaskId(100L)).thenReturn(false);
-        when(traineeCheckProgressRepository.existsByTaskIdAndCompletedTrue(100L)).thenReturn(false);
-        when(subtaskRepository.findMaxPositionByTaskId(100L)).thenReturn(0);
+        when(subtaskRepository.existsByTaskId(100L)).thenReturn(false);
+        when(subtaskRepository.saveAndFlush(any(Subtask.class))).thenAnswer(inv -> {
+            Subtask s = inv.getArgument(0);
+            s.setId(1999L);
+            return s;
+        });
         when(subtaskRepository.save(any(Subtask.class))).thenAnswer(inv -> {
             Subtask s = inv.getArgument(0);
             s.setId(2000L);
@@ -148,30 +136,95 @@ class TaskAndSubtaskServiceTest {
         });
         when(checkAssignmentRepository.findBySubtaskIdWithDefinition(2000L)).thenReturn(List.of());
 
-        SubtaskCreateRequest req = SubtaskCreateRequest.builder().title("Child").weight(BigDecimal.TEN).build();
+        // Even if caller requests isMain=true, the preserved original Task MUST be Main Subtask #1
+        SubtaskCreateRequest req = SubtaskCreateRequest.builder()
+                .code("S-02")
+                .title("New Variation")
+                .weight(BigDecimal.valueOf(5.00))
+                .isMain(true)
+                .build();
         SubtaskResponse created = subtaskService.createSubtask(100L, req);
 
+        ArgumentCaptor<Subtask> mainCaptor = ArgumentCaptor.forClass(Subtask.class);
+        verify(subtaskRepository).saveAndFlush(mainCaptor.capture());
+        Subtask preservedMain = mainCaptor.getValue();
+
+        assertEquals("T-01", preservedMain.getCode());
+        assertEquals("Leaf Task", preservedMain.getTitle());
+        assertEquals("Original description", preservedMain.getDescription());
+        assertEquals("https://example.com/orig", preservedMain.getLink());
+        assertEquals(BigDecimal.valueOf(15.00), preservedMain.getWeight());
+        assertEquals(1, preservedMain.getPosition());
+        assertTrue(preservedMain.isMain());
+        assertTrue(preservedMain.isActive());
+
+        verify(checkAssignmentRepository).migrateTaskAssignmentsToSubtask(100L, preservedMain);
+        verify(traineeCheckProgressRepository).migrateTaskProgressToSubtask(100L, preservedMain);
+        verify(traineeTaskProgressRepository).migrateTaskProgressToSubtask(100L, preservedMain);
+        verify(subtaskRepository, never()).resetMainSubtaskInTask(100L);
+
         assertEquals(2000L, created.getId());
-        verify(traineeCheckProgressRepository).deleteByTaskIdAndCompletedFalse(100L);
+        assertEquals("New Variation", created.getTitle());
+        assertEquals(2, created.getPosition());
+        assertFalse(created.isMain());
     }
 
     @Test
-    @DisplayName("Moving a Subtask across Tasks resets isMain and enforces Leaf->Container guard on target")
-    void testMoveSubtaskAcrossTasksResetsIsMain() {
-        Task targetTask = Task.builder().phase(phase).name("Target").position(2).weight(BigDecimal.TEN).active(true).build();
+    @DisplayName("Adding a Subtask to a Task that already has Subtasks adds normally without reconversion")
+    void testCreateSubtaskOnExistingContainerAddsNormally() {
+        when(taskRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(sampleTask));
+        when(subtaskRepository.existsByTaskId(100L)).thenReturn(true);
+        when(subtaskRepository.findMaxPositionByTaskId(100L)).thenReturn(2);
+        when(subtaskRepository.save(any(Subtask.class))).thenAnswer(inv -> {
+            Subtask s = inv.getArgument(0);
+            s.setId(2001L);
+            return s;
+        });
+        when(checkAssignmentRepository.findBySubtaskIdWithDefinition(2001L)).thenReturn(List.of());
+
+        SubtaskCreateRequest req = SubtaskCreateRequest.builder()
+                .title("Third Variation")
+                .weight(BigDecimal.TEN)
+                .isMain(true)
+                .build();
+        SubtaskResponse created = subtaskService.createSubtask(100L, req);
+
+        verify(subtaskRepository, never()).saveAndFlush(any());
+        verify(checkAssignmentRepository, never()).migrateTaskAssignmentsToSubtask(any(), any());
+        verify(subtaskRepository).resetMainSubtaskInTask(100L);
+        assertEquals(3, created.getPosition());
+        assertTrue(created.isMain());
+    }
+
+    @Test
+    @DisplayName("Moving a Subtask into a 0-subtask target Task converts target into Main Subtask #1 and places moved Subtask at #2")
+    void testMoveSubtaskAcrossTasksConvertsEmptyTargetAndResetsIsMain() {
+        Task targetTask = Task.builder().phase(phase).code("T-02").name("Target").position(2).weight(BigDecimal.TEN).active(true).build();
         targetTask.setId(200L);
 
         when(subtaskRepository.findById(1000L)).thenReturn(Optional.of(sampleSubtask));
         when(taskRepository.findByIdForUpdate(200L)).thenReturn(Optional.of(targetTask));
-        when(checkAssignmentRepository.existsByTaskId(200L)).thenReturn(false);
-        when(traineeCheckProgressRepository.existsByTaskIdAndCompletedTrue(200L)).thenReturn(false);
-        when(subtaskRepository.findMaxPositionByTaskId(200L)).thenReturn(1);
+        when(subtaskRepository.existsByTaskId(200L)).thenReturn(false);
+        when(subtaskRepository.saveAndFlush(any(Subtask.class))).thenAnswer(inv -> {
+            Subtask s = inv.getArgument(0);
+            s.setId(2999L);
+            return s;
+        });
         when(subtaskRepository.save(any(Subtask.class))).thenAnswer(inv -> inv.getArgument(0));
         when(checkAssignmentRepository.findBySubtaskIdWithDefinition(1000L)).thenReturn(List.of());
 
         SubtaskResponse moved = subtaskService.moveSubtask(1000L, SubtaskMoveRequest.builder().targetTaskId(200L).build());
 
+        ArgumentCaptor<Subtask> mainCaptor = ArgumentCaptor.forClass(Subtask.class);
+        verify(subtaskRepository).saveAndFlush(mainCaptor.capture());
+        assertEquals("Target", mainCaptor.getValue().getTitle());
+        assertTrue(mainCaptor.getValue().isMain());
+        assertEquals(1, mainCaptor.getValue().getPosition());
+        verify(checkAssignmentRepository).migrateTaskAssignmentsToSubtask(200L, mainCaptor.getValue());
+        verify(traineeCheckProgressRepository).migrateTaskProgressToSubtask(200L, mainCaptor.getValue());
+
         assertEquals(200L, moved.getTaskId());
+        assertEquals(2, moved.getPosition());
         assertFalse(moved.isMain());
     }
 

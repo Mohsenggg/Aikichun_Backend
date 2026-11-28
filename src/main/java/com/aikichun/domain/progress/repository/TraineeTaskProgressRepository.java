@@ -1,7 +1,11 @@
 package com.aikichun.domain.progress.repository;
 
 import com.aikichun.domain.progress.entity.TraineeTaskProgress;
+import com.aikichun.domain.roadmap.entity.Subtask;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collection;
@@ -23,4 +27,8 @@ public interface TraineeTaskProgressRepository extends JpaRepository<TraineeTask
     boolean existsBySubtaskId(Long subtaskId);
 
     boolean existsBySubtaskIdIn(Collection<Long> subtaskIds);
+
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE TraineeTaskProgress tp SET tp.task = null, tp.subtask = :subtask WHERE tp.task.id = :taskId")
+    int migrateTaskProgressToSubtask(@Param("taskId") Long taskId, @Param("subtask") Subtask subtask);
 }

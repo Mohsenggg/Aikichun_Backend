@@ -219,6 +219,11 @@ public class TaskService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public TaskResponse getTask(Long id) {
+        return toHydratedResponse(findTaskEntity(id));
+    }
+
     public Task findTaskEntity(Long id) {
         return taskRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Task not found with ID: " + id));

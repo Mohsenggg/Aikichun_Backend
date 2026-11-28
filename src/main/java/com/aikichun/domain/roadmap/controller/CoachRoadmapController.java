@@ -125,6 +125,11 @@ public class CoachRoadmapController {
 
     // --- Tasks ---
 
+    @GetMapping("/tasks/{id}")
+    public ResponseEntity<TaskResponse> getTask(@PathVariable Long id) {
+        return ResponseEntity.ok(taskService.getTask(id));
+    }
+
     @PostMapping("/tasks")
     public ResponseEntity<TaskResponse> createTask(@Valid @RequestBody TaskRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(taskService.createTask(request));

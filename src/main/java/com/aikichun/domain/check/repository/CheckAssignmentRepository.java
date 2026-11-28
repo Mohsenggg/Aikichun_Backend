@@ -1,6 +1,7 @@
 package com.aikichun.domain.check.repository;
 
 import com.aikichun.domain.check.entity.CheckAssignment;
+import com.aikichun.domain.roadmap.entity.Subtask;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -34,6 +35,10 @@ public interface CheckAssignmentRepository extends JpaRepository<CheckAssignment
     boolean existsByCheckDefinitionId(Long checkDefinitionId);
 
     long countByCheckDefinitionId(Long checkDefinitionId);
+
+    @Modifying(flushAutomatically = true)
+    @Query("UPDATE CheckAssignment ca SET ca.task = null, ca.subtask = :subtask WHERE ca.task.id = :taskId")
+    int migrateTaskAssignmentsToSubtask(@Param("taskId") Long taskId, @Param("subtask") Subtask subtask);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM CheckAssignment ca WHERE ca.task.id = :taskId")

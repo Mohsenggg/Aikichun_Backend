@@ -46,20 +46,31 @@ public class SubtaskService {
         Task parentTask = taskRepository.findByIdForUpdate(taskId)
                 .orElseThrow(() -> new ResourceNotFoundException("Task not found with ID: " + taskId));
 
-        assertTargetTaskCanAcceptSubtasks(parentTask);
-
-        int position = (request.getPosition() != null && request.getPosition() > 0)
-                ? request.getPosition()
-                : subtaskRepository.findMaxPositionByTaskId(taskId) + 1;
-
         BigDecimal weight = request.getWeight() != null ? request.getWeight() : BigDecimal.valueOf(10.00);
         if (weight.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Subtask weight must be greater than zero");
         }
 
-        boolean isMain = Boolean.TRUE.equals(request.getIsMain());
-        if (isMain) {
-            subtaskRepository.resetMainSubtaskInTask(taskId);
+        boolean isInitialConversion = !subtaskRepository.existsByTaskId(taskId);
+        int position;
+        boolean isMain;
+
+        if (isInitialConversion) {
+            // Preserve the original Task's information, checks, and trainee progress as the Main Subtask (position 1)
+            convertTaskToContainerWithMainSubtask(parentTask);
+            position = (request.getPosition() != null && request.getPosition() > 1)
+                    ? request.getPosition()
+                    : 2;
+            isMain = false;
+        } else {
+            position = (request.getPosition() != null && request.getPosition() > 0)
+                    ? request.getPosition()
+                    : subtaskRepository.findMaxPositionByTaskId(taskId) + 1;
+
+            isMain = Boolean.TRUE.equals(request.getIsMain());
+            if (isMain) {
+                subtaskRepository.resetMainSubtaskInTask(taskId);
+            }
         }
 
         Subtask subtask = Subtask.builder()
@@ -205,14 +216,25 @@ public class SubtaskService {
         }
 
         boolean changingParent = !Objects.equals(sourceTaskId, targetTaskId);
+        boolean targetConverted = false;
         if (changingParent) {
-            assertTargetTaskCanAcceptSubtasks(targetTask);
+            if (!subtaskRepository.existsByTaskId(targetTaskId)) {
+                convertTaskToContainerWithMainSubtask(targetTask);
+                targetConverted = true;
+            }
             subtask.setMain(false);
         }
 
-        int targetPosition = (request.getTargetPosition() != null && request.getTargetPosition() > 0)
-                ? request.getTargetPosition()
-                : subtaskRepository.findMaxPositionByTaskId(targetTaskId) + 1;
+        int targetPosition;
+        if (targetConverted) {
+            targetPosition = (request.getTargetPosition() != null && request.getTargetPosition() > 1)
+                    ? request.getTargetPosition()
+                    : 2;
+        } else {
+            targetPosition = (request.getTargetPosition() != null && request.getTargetPosition() > 0)
+                    ? request.getTargetPosition()
+                    : subtaskRepository.findMaxPositionByTaskId(targetTaskId) + 1;
+        }
 
         subtask.setTask(targetTask);
         subtask.setPosition(targetPosition);
@@ -252,18 +274,38 @@ public class SubtaskService {
                 .toList();
     }
 
-    private void assertTargetTaskCanAcceptSubtasks(Task targetTask) {
-        Long taskId = targetTask.getId();
-        if (checkAssignmentRepository.existsByTaskId(taskId)) {
-            throw new ConflictException(
-                    "Remove task-level checks from this Task before adding subtasks.");
-        }
-        if (traineeCheckProgressRepository.existsByTaskIdAndCompletedTrue(taskId)) {
-            throw new ConflictException(
-                    "Cannot add subtasks to a Task that already has completed trainee check progress.");
-        }
-        // Purge any stale completed=false rows to prevent Leaf -> Container deadlock
-        traineeCheckProgressRepository.deleteByTaskIdAndCompletedFalse(taskId);
+    /**
+     * Converts a 0-subtask Task into a container Task without losing any of its
+     * metadata, assigned checks, or recorded trainee progress:
+     * 1. Copies the Task's metadata into Subtask #1 marked as Main (isMain = true, position = 1).
+     * 2. Atomically migrates check_assignments, trainee_check_progress, and legacy trainee_task_progress
+     *    from task_id to the new Main Subtask's subtask_id.
+     */
+    private Subtask convertTaskToContainerWithMainSubtask(Task parentTask) {
+        Long taskId = parentTask.getId();
+        BigDecimal preservedWeight = (parentTask.getWeight() != null && parentTask.getWeight().compareTo(BigDecimal.ZERO) > 0)
+                ? parentTask.getWeight()
+                : BigDecimal.valueOf(10.00);
+
+        Subtask mainSubtask = Subtask.builder()
+                .task(parentTask)
+                .code(parentTask.getCode())
+                .title(parentTask.getName())
+                .description(parentTask.getDescription())
+                .link(parentTask.getLink())
+                .weight(preservedWeight)
+                .position(1)
+                .isMain(true)
+                .active(parentTask.isActive())
+                .build();
+
+        Subtask savedMain = subtaskRepository.saveAndFlush(mainSubtask);
+
+        checkAssignmentRepository.migrateTaskAssignmentsToSubtask(taskId, savedMain);
+        traineeCheckProgressRepository.migrateTaskProgressToSubtask(taskId, savedMain);
+        traineeTaskProgressRepository.migrateTaskProgressToSubtask(taskId, savedMain);
+
+        return savedMain;
     }
 
     private void syncSubtaskCheckAssignments(Subtask subtask, List<Long> checkDefinitionIds) {
